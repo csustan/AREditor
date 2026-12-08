@@ -1,11 +1,11 @@
 {
   "tracking": {
-    "qrSizeMillis": 1000, // Physical QR size hint passed to POSIT (affects translation/depth scale behavior).
+    "qrSizeMillis": 95, // Printed QR symbol width in millimeters; calibrates pose and Editor App JSON scale.
     "qrLostGraceMs": 200, // Keep overlay visible this long after QR disappears (milliseconds).
     "scanIntervalMs": 0, // Minimum delay between decode attempts; 0 means attempt every frame.
     "poseUpdateIntervalMs": 0, // Minimum delay between visible pose updates; 0 means apply every decoded frame.
     "detectionConfidenceHoldMs": 1500, // Keep last good pose this long across missed decode frames before hiding.
-    "maxCameraSize": 960, // Max camera dimension used for QR decode input before downscaling for performance.
+    "maxCameraSize": 1200, // Max camera dimension used for QR decode input before downscaling for performance.
     "trackMatchingQRCodeData": "" // Exact QR data to track; empty string keeps the standard first-detected QR behavior.
   },
   "render": {
@@ -13,7 +13,7 @@
     "camera": {
       "fov": 75, // Perspective camera field of view.
       "near": 1, // Near clipping plane.
-      "far": 10000, // Far clipping plane.
+      "far": 100000, // Maximum camera-space depth; clips distance, not model width.
       "z": 1000 // Camera position on Z axis.
     },
     "model": {
@@ -82,7 +82,7 @@
     "maxPositionStep": 0, // Clamp the largest allowed X/Y/Z translation jump per pose update; 0 disables clamping.
     "maxRotationStep": 0, // Clamp the largest allowed rotation jump (radians) per pose update; 0 disables clamping.
     "sizeBasedScaling": {
-      "enabled": true, // Scale model from measured QR pixel size each frame.
+      "enabled": false, // Keep a fixed model-to-QR ratio; perspective scales both with camera distance.
       "referenceEdgePx": 0, // 0 = auto-calibrate from first tracked frame; set a fixed value for repeatable calibration.
       "smoothingFactor": 0.25, // Smooths scale updates; lower is steadier, higher is more responsive.
       "minMultiplier": 0.25, // Lower clamp for dynamic scale multiplier.

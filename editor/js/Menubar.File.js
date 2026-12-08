@@ -1783,7 +1783,7 @@ async function publishARQRCodeTrackerApp() {
 			[AR_QR_CODE_CONFIG_PATH]: renderConfig,
 			[AR_QR_CODE_MODEL_PATH]: modelJSON
 		};
-		const qrCodeImage = getQRCodeImageForPublishing();
+		const qrCodeImage = await getQRCodeImageForPublishing();
 
 		if ( qrCodeImage !== undefined ) {
 
@@ -1798,7 +1798,8 @@ async function publishARQRCodeTrackerApp() {
 	} catch (error) {
 
 		console.error('Error creating AR QR Code Tracker ZIP file:', error);
-		alert('The AR QR Code Tracker App could not be published.');
+		const message = error instanceof Error ? error.message : String(error);
+		alert(`The AR QR Code Tracker App could not be published: ${message}`);
 
 	}
 

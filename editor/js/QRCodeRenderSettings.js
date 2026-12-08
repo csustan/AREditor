@@ -1,4 +1,15 @@
 const QR_CODE_CONFIG_KEY_PREFIX = 'project/arQRCodeApp/';
+const QR_CODE_RENDER_SETTINGS_VERSION_KEY = QR_CODE_CONFIG_KEY_PREFIX + 'settingsVersion';
+// This schema revision is stored in editor config; increment it when adding a
+// migration so older or unversioned settings are upgraded once and marked current.
+const QR_CODE_RENDER_SETTINGS_VERSION = 4;
+const LEGACY_QR_MODEL_SCALE_DEFAULT = 260.65;
+const DEFAULT_QR_SIZE_MILLIS = 95;
+const LEGACY_QR_SIZE_MILLIS_DEFAULT = 1000;
+const DEFAULT_QR_CAMERA_FAR = 100000;
+const LEGACY_QR_CAMERA_FAR_DEFAULT = 10000;
+const DEFAULT_QR_MAX_CAMERA_SIZE = 1200;
+const LEGACY_QR_MAX_CAMERA_SIZE_DEFAULT = 960;
 
 const QR_CODE_RENDER_SETTING_GROUPS = [
 	{
@@ -10,12 +21,12 @@ const QR_CODE_RENDER_SETTING_GROUPS = [
 				path: [ 'tracking', 'qrSizeMillis' ],
 				label: 'QR Size',
 				type: 'number',
-				defaultValue: 1000,
+				defaultValue: DEFAULT_QR_SIZE_MILLIS,
 				min: 1,
 				max: 100000,
 				step: 10,
 				precision: 0,
-				info: 'Physical QR size hint passed to POSIT. This affects the translation and depth scale of the tracked pose.'
+				info: 'Measured printed QR symbol width in millimeters. This calibrates POSIT pose estimation and Editor App JSON scale.'
 			},
 			{
 				path: [ 'tracking', 'qrLostGraceMs' ],
@@ -65,7 +76,7 @@ const QR_CODE_RENDER_SETTING_GROUPS = [
 				path: [ 'tracking', 'maxCameraSize' ],
 				label: 'Max Camera Size',
 				type: 'number',
-				defaultValue: 960,
+				defaultValue: DEFAULT_QR_MAX_CAMERA_SIZE,
 				min: 64,
 				max: 8192,
 				step: 1,
@@ -104,12 +115,12 @@ const QR_CODE_RENDER_SETTING_GROUPS = [
 				path: [ 'render', 'camera', 'far' ],
 				label: 'Far Plane',
 				type: 'number',
-				defaultValue: 10000,
+				defaultValue: DEFAULT_QR_CAMERA_FAR,
 				min: 0.01,
 				max: 10000000,
 				step: 10,
 				precision: 2,
-				info: 'Farthest distance rendered by the perspective camera. Objects beyond this are clipped.'
+				info: 'Maximum camera-space depth rendered by the perspective camera. The default is 100000 tracking units; this clips depth, not model width.'
 			},
 			{
 				path: [ 'render', 'camera', 'z' ],
@@ -143,18 +154,18 @@ const QR_CODE_RENDER_SETTING_GROUPS = [
 				max: 1000000,
 				step: 0.1,
 				precision: 4,
-				info: 'Unit multiplier applied before Model Scale. Editor App JSON uses native scene units, so 1 preserves its authored units.'
+				info: 'Unit multiplier applied before Model Scale. For Editor App JSON, 1 means one editor unit is one QR-preview width.'
 			},
 			{
 				path: [ 'render', 'model', 'scale' ],
 				label: 'Model Scale',
 				type: 'number',
-				defaultValue: 260.65,
+				defaultValue: 1,
 				min: 0.0001,
 				max: 1000000,
 				step: 0.1,
 				precision: 4,
-				info: 'For the supplied 7.673-unit-wide editor scene, 260.65 targets about one QR width before dynamic scaling. Reduce it if the model clips at close range.'
+				info: 'Additional uniform multiplier after unit conversion. For Editor App JSON, 1 preserves its ratio to the Editor QR preview.'
 			},
 			{
 				path: [ 'render', 'model', 'placement', 'mode' ],
@@ -546,14 +557,14 @@ const QR_CODE_RENDER_SETTING_GROUPS = [
 	},
 	{
 		title: 'Size-Based Scaling',
-		description: 'Controls whether the artwork changes size as the QR code appears larger or smaller in the camera, and limits that change.',
+		description: 'Optionally adds model scaling based on the QR code\'s pixel size. It is disabled by default because camera perspective already scales the model with the target.',
 		settings: [
 			{
 				path: [ 'pose', 'sizeBasedScaling', 'enabled' ],
 				label: 'Enabled',
 				type: 'boolean',
-				defaultValue: true,
-				info: 'Scales the model from the measured QR edge size in each tracked frame.'
+				defaultValue: false,
+				info: 'Adds an extra multiplier based on measured QR edge pixels; disabled by default to preserve the model-to-marker ratio.'
 			},
 			{
 				path: [ 'pose', 'sizeBasedScaling', 'referenceEdgePx' ],
@@ -851,7 +862,63 @@ function getQRCodeSettingConfigKey( setting ) {
 
 }
 
+function migrateQRCodeRenderSettings( config ) {
+
+	const currentVersion = Number( config.getKey( QR_CODE_RENDER_SETTINGS_VERSION_KEY ) );
+	if ( Number.isFinite( currentVersion ) && currentVersion >= QR_CODE_RENDER_SETTINGS_VERSION ) return;
+
+	const modelScaleKey = getQRCodeSettingConfigKey( { path: [ 'render', 'model', 'scale' ] } );
+	const sizeBasedScalingKey = getQRCodeSettingConfigKey( { path: [ 'pose', 'sizeBasedScaling', 'enabled' ] } );
+	const qrSizeKey = getQRCodeSettingConfigKey( { path: [ 'tracking', 'qrSizeMillis' ] } );
+	const cameraFarKey = getQRCodeSettingConfigKey( { path: [ 'render', 'camera', 'far' ] } );
+	const maxCameraSizeKey = getQRCodeSettingConfigKey( { path: [ 'tracking', 'maxCameraSize' ] } );
+	const updates = [ QR_CODE_RENDER_SETTINGS_VERSION_KEY, QR_CODE_RENDER_SETTINGS_VERSION ];
+	const storedModelScale = Number( config.getKey( modelScaleKey ) );
+	const storedQrSize = Number( config.getKey( qrSizeKey ) );
+	const storedCameraFar = Number( config.getKey( cameraFarKey ) );
+	const storedMaxCameraSize = Number( config.getKey( maxCameraSizeKey ) );
+
+	if ( Number.isFinite( storedModelScale ) &&
+		Math.abs( storedModelScale - LEGACY_QR_MODEL_SCALE_DEFAULT ) < 0.000001 ) {
+
+		updates.push( modelScaleKey, 1 );
+
+	}
+
+	if ( config.getKey( sizeBasedScalingKey ) === true ) {
+
+		updates.push( sizeBasedScalingKey, false );
+
+	}
+
+	if ( Number.isFinite( storedQrSize ) &&
+		Math.abs( storedQrSize - LEGACY_QR_SIZE_MILLIS_DEFAULT ) < 0.000001 ) {
+
+		updates.push( qrSizeKey, DEFAULT_QR_SIZE_MILLIS );
+
+	}
+
+	if ( Number.isFinite( storedCameraFar ) &&
+		Math.abs( storedCameraFar - LEGACY_QR_CAMERA_FAR_DEFAULT ) < 0.000001 ) {
+
+		updates.push( cameraFarKey, DEFAULT_QR_CAMERA_FAR );
+
+	}
+
+	if ( Number.isFinite( storedMaxCameraSize ) &&
+		Math.abs( storedMaxCameraSize - LEGACY_QR_MAX_CAMERA_SIZE_DEFAULT ) < 0.000001 ) {
+
+		updates.push( maxCameraSizeKey, DEFAULT_QR_MAX_CAMERA_SIZE );
+
+	}
+
+	config.setKey( ...updates );
+
+}
+
 function getQRCodeRenderSettingValue( config, setting ) {
+
+	migrateQRCodeRenderSettings( config );
 
 	const configuredValue = config.getKey( getQRCodeSettingConfigKey( setting ) );
 

@@ -276,12 +276,12 @@ Values below are shown as `main.js default` / `render-config.json value` when th
 
 ### tracking
 
-- `tracking.qrSizeMillis` — physical QR size hint (millimeters) passed to POSIT; affects translation/depth scale. Default/value: `1000`.
+- `tracking.qrSizeMillis` — measured printed QR symbol width in millimeters; used by POSIT for pose estimation and to convert Editor App JSON units. Default/value: `95` for the supplied printed marker. Change it if the printed symbol has a different width.
 - `tracking.qrLostGraceMs` — how long (ms) the overlay stays visible after the QR code disappears. Default/value: `200`.
 - `tracking.scanIntervalMs` — minimum delay between decode attempts; `0` decodes every frame. Default/value: `0`.
 - `tracking.poseUpdateIntervalMs` — minimum delay between applied pose updates; `0` applies every decoded frame. Default/value: `0`.
 - `tracking.detectionConfidenceHoldMs` — how long the last good pose is kept across missed decode frames before hiding. `900` / `1500`.
-- `tracking.maxCameraSize` — max camera dimension fed into QR decoding before downscaling; lower is faster but less accurate. `800` / `960`.
+- `tracking.maxCameraSize` — max camera dimension fed into QR decoding before downscaling; lower is faster but less accurate. `1200` / `1200`.
 - `tracking.trackMatchingQRCodeData` — exact, case-sensitive QR payload to track. An empty string accepts the decoder's normal first result. Default/value: `""`.
 
 ### render
@@ -292,7 +292,7 @@ Values below are shown as `main.js default` / `render-config.json value` when th
 
 - `render.camera.fov` — perspective camera field of view. Default/value: `75`.
 - `render.camera.near` — near clipping plane; too large hides close objects. Default/value: `1`.
-- `render.camera.far` — far clipping plane; too small hides distant objects. Default/value: `10000`.
+- `render.camera.far` — maximum camera-space depth; objects beyond it are clipped. Default/value: `100000`. This limits depth, not an object's total width.
 - `render.camera.z` — camera position on the Z axis. Default/value: `1000`.
 
 ### render.model (config-only)
@@ -301,8 +301,8 @@ Not present in `DEFAULT_APP_CONFIG`; only available when `render-config.json` lo
 
 - `render.model.path` — path to the model file served by the web server. Supported formats: `.stl`, `.gltf`, `.glb`, `.json`.
 - `render.model.jsonMode` — JSON loader mode: `"auto"` detects legacy vs. object format; force with `"object"` or `"legacy"`.
-- `render.model.modelUnitScale` — unit multiplier applied before `render.model.scale`; the editor QR publish default is `1` for native App JSON scene units.
-- `render.model.scale` — additional uniform multiplier. The editor QR publish default `260.65` targets one QR width for the supplied scene, not arbitrary models.
+- `render.model.modelUnitScale` — unit multiplier applied before `render.model.scale`. For Editor App JSON, the publish default `1` treats one editor scene unit as one QR-preview width.
+- `render.model.scale` — additional uniform multiplier after unit conversion. For Editor App JSON, the default `1` preserves the model-to-QR ratio shown in the Editor.
 - `render.model.placement.mode` — `"origin"` keeps the artist pivot, `"bbox"` centers X/Y and anchors Z to the bounding box, `"originXY_bboxZ"` is a hybrid of the two.
 - `render.model.placement.bboxZFace` — `"min"` or `"max"`; which corrected Z face touches the marker plane (used by `"bbox"`/`"originXY_bboxZ"` modes). The default `"min"` anchors the base of editor App JSON and Y-up GLB scenes after their `+PI/2` X-axis correction.
 - `render.model.positionOffset.x/y/z` — extra position offset added on top of the QR pose translation.
@@ -344,7 +344,7 @@ Not present in `DEFAULT_APP_CONFIG`; only available when `render-config.json` lo
 - `pose.translationDeadzone` — ignores per-update X/Y/Z translation deltas below this threshold. Default/value: `0`.
 - `pose.maxPositionStep` — clamps the largest allowed X/Y/Z translation jump per pose update; `0` disables clamping. Default/value: `0`.
 - `pose.maxRotationStep` — clamps the largest allowed rotation jump (radians) per pose update; `0` disables clamping. Default/value: `0`.
-- `pose.sizeBasedScaling.enabled` — scales the model from the measured QR pixel size each frame. `false` / `true`.
+- `pose.sizeBasedScaling.enabled` — optionally adds scale from measured QR pixel size. Disabled by default (`false`); camera perspective already scales the model with the QR target.
 - `pose.sizeBasedScaling.referenceEdgePx` — `0` auto-calibrates from the first tracked frame; set a fixed value for repeatable calibration. Default/value: `0`.
 - `pose.sizeBasedScaling.smoothingFactor` — smooths scale updates; lower is steadier, higher is more responsive. Default/value: `0.25`.
 - `pose.sizeBasedScaling.minMultiplier`, `pose.sizeBasedScaling.maxMultiplier` — clamp range for the dynamic scale multiplier. Default/value: `0.25`, `2`.
@@ -554,17 +554,18 @@ Position uses the estimated X/Y translation and a configured remapping of POSIT 
 
 ### Base scale and dynamic scale
 
-Each imported model receives a base uniform scale:
+Each imported model receives a base uniform scale. The Editor's QR preview plane is one scene unit wide, so Editor-published App JSON uses that marker-relative unit as its scale reference:
 
 ```text
-base scale = (unit scale / pose.translationScaleX) * render.model.scale
+Editor App JSON base scale = modelUnitScale * tracking.qrSizeMillis * render.model.scale
+Other formats base scale = (unit scale / pose.translationScaleX) * render.model.scale
 ```
 
-`unit scale` comes from `render.model.modelUnitScale` when that field is present. That override applies to every model format. If it is omitted, the loader uses `tracking.qrSizeMillis` for glTF/GLB and `1` for STL/JSON. The current config explicitly sets `modelUnitScale`, so its value takes precedence over those format defaults.
+With the defaults (`modelUnitScale: 1`, `qrSizeMillis: 95`, and `render.model.scale: 1`), one editor scene unit maps to 95 tracking units, matching the supplied marker's printed width. A 3-unit-wide model therefore remains about 3 QR widths wide, as it is relative to the QR preview in the Editor. Set `qrSizeMillis` to the printed symbol's actual width; using a different value miscalibrates both pose estimation and model size. `translationScaleX` affects pose movement, not Editor App JSON model size.
 
-For the supplied editor scene, the corrected X width is about `7.673` units. With `modelUnitScale: 1`, `translationScaleX: 2`, and `render.model.scale: 260.65`, its base width is about `1000` tracking units (one configured QR width). Its corrected Z depth is about `8.233` units, so at this scale it extends slightly beyond the default camera Z of `1000` when the marker plane is at Z=0. Close poses or dynamic scaling can clip part of the model; reduce Model Scale if that occurs.
+For other formats, `unit scale` comes from `render.model.modelUnitScale` when present. If omitted, the loader uses `tracking.qrSizeMillis` for glTF/GLB and `1` for STL/JSON. Those formats retain the `translationScaleX` conversion shown above.
 
-When `pose.sizeBasedScaling.enabled` is `true`, the app measures the average QR edge length in pixels. It divides that measurement by `referenceEdgePx` to produce a dynamic multiplier, clamps it between `minMultiplier` and `maxMultiplier`, and smooths it. With `referenceEdgePx: 0`, the first valid tracked frame becomes the baseline multiplier of `1`.
+When `pose.sizeBasedScaling.enabled` is explicitly set to `true`, the app measures the average QR edge length in pixels. It divides that measurement by `referenceEdgePx` to produce an additional dynamic multiplier, clamps it between `minMultiplier` and `maxMultiplier`, and smooths it. With `referenceEdgePx: 0`, the first valid tracked frame becomes the baseline multiplier of `1`. This option is off by default so perspective changes don't alter the model-to-QR ratio.
 
 The final rendered scale is approximately:
 
@@ -728,7 +729,7 @@ An unknown extension is sent through the STL path by the current implementation,
 
 ### The model is far too large or small
 
-First inspect `modelUnitScale`. Because it overrides format defaults globally, a value chosen for normalized glTF can be inappropriate for an STL exported in millimeters. Then inspect `render.model.scale`, `translationScaleX`, and dynamic size scaling. A reversed `bboxZFace` can also put the model several QR widths behind the marker, making it appear small and shift opposite to the marker during rotation. Temporarily set `pose.sizeBasedScaling.enabled` to `false` to separate import scale from tracking scale.
+First measure the printed QR symbol width (excluding its quiet zone) and set `tracking.qrSizeMillis` to that value in millimeters. This setting calibrates both POSIT pose estimation and Editor App JSON scale. Do not compensate for an incorrect QR size by changing `render.model.scale`: that changes geometry size without correcting tracking. `render.camera.far` clips camera-space depth, not total model width. Other formats retain their existing `translationScaleX` scale conversion. If `pose.sizeBasedScaling.enabled` was explicitly enabled, turn it off to isolate the base scale. A reversed `bboxZFace` can also put the model several QR widths behind the marker, making it appear small and shift opposite to the marker during rotation.
 
 ### The model is sideways or upside down
 

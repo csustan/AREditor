@@ -165,17 +165,17 @@
 					<li>Set the image size, foreground and background colors, error-correction level, and quiet zone. A quiet zone of four modules and strong contrast are good starting points.</li>
 					<li>Optionally choose a local PNG, JPEG, or WebP logo. A logo covers part of the code, so use a modest size and consider a higher error-correction level.</li>
 					<li>Choose <b>Generate QR Code</b>. Changes to the content and image settings are not applied until you generate again. Download the resulting QR image and print it clearly.</li>
-					<li>Enable <b>Include marker in Published QR App</b> if the published ZIP should include the last successfully generated QR image. Regenerate after changing the code so the bundled image is current.</li>
+					<li>Enable <b>Include marker in Published QR App</b> to add a marker image to the published ZIP. If you have not generated one, the default QR marker is included; otherwise, the last generated image is used. Regenerate after changing the code so the bundled image is current.</li>
 					<li>Enable <b>Track specific QR Code</b> if the app should respond only to the exact content entered, then choose <b>Publish QR Code Tracker App</b>.</li>
 				</ol>
 				<h3>QR tracker settings</h3>
-				<p>The expandable groups let you tune the tracker and the model it displays. Defaults are suitable for many projects; change a value when you have a specific reason and test the published result.</p>
+				<p>The expandable groups let you tune the tracker and the model it displays. Defaults are suitable for many projects; change a value when you have a specific reason and test the published result. Legacy default Model Scale, QR Size, Max Camera Size, and Far Plane values are migrated when QR settings are loaded or published; legacy Size-Based Scaling is turned off.</p>
 				<ul class="feature-list">
-					<li><b>Tracking</b> — QR size hint, lost grace period, scan and pose intervals, detection hold, and maximum camera size.</li>
-					<li><b>Camera</b> — camera and projection properties, including near and far clipping planes.</li>
-					<li><b>Model</b> and <b>Visibility and Scale</b> — how the model is selected, positioned, shown, and scaled relative to the QR target.</li>
+					<li><b>Tracking</b> — printed QR symbol width in millimeters, lost grace period, scan and pose intervals, detection hold, and maximum camera size. Set QR size to the measured printed symbol width so pose estimation and model scale agree.</li>
+					<li><b>Camera</b> — camera and projection properties, including near and far clipping planes. The default far plane is 100,000 tracking units of camera-space depth; it clips distance, not model width.</li>
+					<li><b>Model</b> and <b>Visibility and Scale</b> — how the model is selected, positioned, shown, and unit-converted/scaled. Editor App JSON preserves its scale relative to the one-unit QR preview.</li>
 					<li><b>Material and Cube</b>, <b>Lighting and Text</b>, and <b>Pose</b> — options for the rendered model and its tracked pose.</li>
-					<li><b>Size-Based Scaling</b>, <b>Pose Smoothing</b>, and <b>Performance Fallback</b> — optional behavior for adapting scale, reducing jitter, or handling slower devices.</li>
+					<li><b>Size-Based Scaling</b>, <b>Pose Smoothing</b>, and <b>Performance Fallback</b> — optional behavior for adapting scale, reducing jitter, or handling slower devices. Size-Based Scaling is off by default so camera perspective keeps the model-to-QR ratio consistent.</li>
 				</ul>
 			</section>
 

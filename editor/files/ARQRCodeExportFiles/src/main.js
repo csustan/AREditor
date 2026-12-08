@@ -31,8 +31,8 @@ var CONFIG_PATH = './src/config/render-config.json';
 var DEFAULT_APP_CONFIG = {
   // Settings that control camera-frame scanning and QR tracking frequency.
   tracking: {
-    // Physical QR size hint supplied to POSIT. It affects translation scale.
-    qrSizeMillis: 1000,
+    // Printed QR symbol width in millimeters, used by POSIT and model scaling.
+    qrSizeMillis: 100,
     // Older fallback for how long a temporarily missed code remains accepted.
     qrLostGraceMs: 200,
     // Minimum milliseconds between QR decode requests. Zero means every chance.
@@ -42,7 +42,7 @@ var DEFAULT_APP_CONFIG = {
     // Continue using the last pose briefly when one or more decodes miss the QR.
     detectionConfidenceHoldMs: 900,
     // Downscale large camera frames before decoding to reduce processing work.
-    maxCameraSize: 800,
+    maxCameraSize: 1200,
     // Empty accepts the decoder's first result; text requires an exact QR match.
     trackMatchingQRCodeData: ''
   },
@@ -56,7 +56,7 @@ var DEFAULT_APP_CONFIG = {
       fov: 75,
       // Objects nearer or farther than these distances are clipped and not drawn.
       near: 1,
-      far: 10000,
+      far: 100000,
       // Initial camera position along the virtual Z axis.
       z: 1000
     },
@@ -204,7 +204,8 @@ function applyConfiguredPageTitle() {
  * bootstrap() wait for configuration to finish before it starts the app.
  */
 function loadAppConfig() {
-  return fetch(CONFIG_PATH)
+  // Runtime tuning should take effect on reload instead of reusing stale config.
+  return fetch(CONFIG_PATH, { cache: 'no-store' })
     .then(function(response) {
       // Fetch rejects for network failures, but HTTP errors such as 404 still
       // resolve normally. Check `ok` and turn those responses into errors.
@@ -630,6 +631,20 @@ function createFallbackTrackedMesh() {
 }
 
 /**
+ * Convert configured model units into the QR runtime's tracking units.
+ *
+ * The Editor QR preview plane is one scene unit wide. Editor App JSON uses that
+ * marker-relative unit as its scale reference, so it maps to the configured QR
+ * width in tracking units. Other formats retain their existing conversion.
+ */
+function getBaseTrackedModelScale(unitScale, modelExtension) {
+  var formatUnitScale = modelExtension === 'editor'
+    ? APP_CONFIG.tracking.qrSizeMillis
+    : 1 / APP_CONFIG.pose.translationScaleX;
+  return unitScale * formatUnitScale * APP_CONFIG.render.model.scale;
+}
+
+/**
  * Turn geometry loaded from an STL file into the tracked Three.js mesh.
  *
  * STL stores a surface made of triangles but normally contains no materials,
@@ -663,7 +678,7 @@ function createTrackedMeshFromGeometry(stlGeometry, unitScale) {
   var modelMesh = new THREE.Mesh(stlGeometry, modelMaterial);
   // Convert model units into the same broad scale used by POSIT translation,
   // then apply the artist/user-facing model scale from configuration.
-  var finalScale = (unitScale / APP_CONFIG.pose.translationScaleX) * APP_CONFIG.render.model.scale;
+  var finalScale = getBaseTrackedModelScale(unitScale, 'stl');
   // Using one value for all three axes preserves the model's proportions.
   modelMesh.scale.set(finalScale, finalScale, finalScale);
   // Remember baseline scale; render loop may multiply this by QR-size factor.
@@ -744,7 +759,7 @@ function createTrackedGroupFromGltf(gltfScene, unitScale, modelExtension) {
   }
 
   // Use a uniform scale so widths, heights, and depths keep their proportions.
-  var finalScale = (unitScale / APP_CONFIG.pose.translationScaleX) * APP_CONFIG.render.model.scale;
+  var finalScale = getBaseTrackedModelScale(unitScale, modelExtension);
   group.scale.set(finalScale, finalScale, finalScale);
   // Remember baseline scale; render loop may multiply this by QR-size factor.
   group.userData.baseUniformScale = finalScale;
@@ -784,7 +799,7 @@ function createTrackedMeshFromJson(geometry, materials, unitScale) {
   }
 
   var jsonMesh = new THREE.Mesh(geometry, material);
-  var finalScale = (unitScale / APP_CONFIG.pose.translationScaleX) * APP_CONFIG.render.model.scale;
+  var finalScale = getBaseTrackedModelScale(unitScale, 'json');
   jsonMesh.scale.set(finalScale, finalScale, finalScale);
   // Remember baseline scale; render loop may multiply this by QR-size factor.
   jsonMesh.userData.baseUniformScale = finalScale;
@@ -999,12 +1014,11 @@ function loadTrackedMesh(sceneRef, onReady) {
   var modelPath = APP_CONFIG.render.model.path;
   var ext = modelPath.split('.').pop().toLowerCase();
 
-  // AR.js convention: 1 GLB/GLTF unit = 1 QR code width. That shared reference
-  // makes model size relative to the marker instead of a monitor's pixel density.
-  // STL/JSON are treated as mm here (1 mm = 1/qrSizeMillis of a QR width).
+  // The QR preview plane is one Editor scene unit wide. qrSizeMillis converts
+  // that marker-relative scale to tracking units and is also passed to POSIT.
   var qrMM = APP_CONFIG.tracking.qrSizeMillis;
-  // glTF formats are treated as marker-relative units, while STL and legacy JSON
-  // retain their smaller authored units unless configuration overrides them.
+  // glTF formats default to marker-relative units; STL and JSON default to 1.
+  // An explicit modelUnitScale from the export settings overrides these values.
   var unitScaleByExt = { gltf: qrMM, glb: qrMM, stl: 1, json: 1 };
   // The ternary operator chooses an explicit modelUnitScale when supplied;
   // otherwise it chooses the format default, then finally a neutral scale of 1.

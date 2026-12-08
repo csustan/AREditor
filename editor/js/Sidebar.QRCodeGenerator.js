@@ -19,6 +19,7 @@ let qrCodeInfo = '';
 let includeQRCodeInPublishedApp = false;
 let generatedQRCodeImageDataURL = '';
 let generatedQRCodeContent = '';
+const DEFAULT_QR_CODE_IMAGE_URL = new URL( '../files/ARQRCodeExportFiles/StanStateFabLab.png', import.meta.url ).toString();
 
 // Return the value in the format expected by the publish command.
 // An empty string tells the exported app to keep its default QR behavior.
@@ -28,13 +29,21 @@ function getTrackedQRCodeData() {
 
 }
 
-function getQRCodeImageForPublishing() {
+async function getQRCodeImageForPublishing() {
 
 	if ( !includeQRCodeInPublishedApp ) return undefined;
 
 	if ( generatedQRCodeImageDataURL === '' ) {
 
-		throw new Error( 'Generate a QR Code before including it in the published app.' );
+		const response = await fetch( DEFAULT_QR_CODE_IMAGE_URL );
+
+		if ( !response.ok ) {
+
+			throw new Error( `Unable to fetch the default QR marker image: ${response.status} ${response.statusText}` );
+
+		}
+
+		return response.blob();
 
 	}
 
@@ -742,7 +751,6 @@ function SidebarQRCodeGenerator( editor ) {
 	publishOptions.setWidth( '100%' );
 
 	const includePublishedQRCodeCheckbox = new UICheckbox( includeQRCodeInPublishedApp );
-	includePublishedQRCodeCheckbox.setDisabled( generatedQRCodeImageDataURL === '' );
 	includePublishedQRCodeCheckbox.dom.setAttribute( 'aria-label', 'Include marker in Published QR App' );
 	includePublishedQRCodeCheckbox.onChange( function () {
 
@@ -753,7 +761,7 @@ function SidebarQRCodeGenerator( editor ) {
 	addGeneratorSettingRow(
 		'Include marker in Published QR App',
 		includePublishedQRCodeCheckbox,
-		'Adds the last successfully generated QR image to the published ZIP as qrcode.png. Generate a QR Code first; later control changes do not alter the bundled image until you generate again.',
+		'Adds the last successfully generated QR image to the published ZIP as qrcode.png, or the default QR marker if you have not generated one. Later control changes do not alter the bundled image until you generate again.',
 		publishOptions
 	);
 
@@ -862,7 +870,6 @@ function SidebarQRCodeGenerator( editor ) {
 			generatedBackgroundColor = backgroundColor;
 			generatedQRCodeImageDataURL = createDownloadCanvas().toDataURL( 'image/png' );
 			generatedQRCodeContent = text;
-			includePublishedQRCodeCheckbox.setDisabled( false );
 
 			const generatedSize = size + generatedQuietZone * 2;
 			const previewQuietZone = generatedQuietZone / generatedSize * 100;
@@ -1102,7 +1109,6 @@ function SidebarQRCodeGenerator( editor ) {
 			generatedOutput.setDisplay( 'none' );
 			saveQRCodeButton.setDisplay( 'none' );
 			includePublishedQRCodeCheckbox.setValue( false );
-			includePublishedQRCodeCheckbox.setDisabled( true );
 			trackingCheckbox.setValue( false );
 			qrCodeInfoInput.setValue( '' );
 			qrCodeInfoSection.setDisplay( 'none' );
@@ -1147,7 +1153,6 @@ function SidebarQRCodeGenerator( editor ) {
 		saveQRCodeButton.setDisplay( '' );
 		saveQRCodeButton.setDisabled( false );
 		includePublishedQRCodeCheckbox.setValue( includeQRCodeInPublishedApp );
-		includePublishedQRCodeCheckbox.setDisabled( false );
 		trackingCheckbox.setValue( trackSpecificQRCode );
 		qrCodeInfoInput.setValue( qrCodeInfo );
 		qrCodeInfoSection.setDisplay( trackSpecificQRCode ? 'block' : 'none' );

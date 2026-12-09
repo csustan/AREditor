@@ -303,7 +303,7 @@ Not present in `DEFAULT_APP_CONFIG`; only available when `render-config.json` lo
 - `render.model.jsonMode` — JSON loader mode: `"auto"` detects legacy vs. object format; force with `"object"` or `"legacy"`.
 - `render.model.modelUnitScale` — unit multiplier applied before `render.model.scale`. For Editor App JSON, the publish default `1` treats one editor scene unit as one QR-preview width.
 - `render.model.scale` — additional uniform multiplier after unit conversion. For Editor App JSON, the default `1` preserves the model-to-QR ratio shown in the Editor.
-- `render.model.placement.mode` — `"origin"` keeps the artist pivot, `"bbox"` centers X/Y and anchors Z to the bounding box, `"originXY_bboxZ"` is a hybrid of the two.
+- `render.model.placement.mode` — `"origin"` keeps the artist pivot attached to the QR center and is the publish default; `"bbox"` centers X/Y and anchors Z to the bounding box; `"originXY_bboxZ"` is a hybrid of the two.
 - `render.model.placement.bboxZFace` — `"min"` or `"max"`; which corrected Z face touches the marker plane (used by `"bbox"`/`"originXY_bboxZ"` modes). The default `"min"` anchors the base of editor App JSON and Y-up GLB scenes after their `+PI/2` X-axis correction.
 - `render.model.positionOffset.x/y/z` — extra position offset added on top of the QR pose translation.
 - `render.model.rotationOffset.x/y/z` — extra rotation (radians) added on top of the QR pose; e.g. `-1.5708` (`-PI/2`) aligns a Y-up model so the QR acts as ground plane.
@@ -337,7 +337,7 @@ Not present in `DEFAULT_APP_CONFIG`; only available when `render-config.json` lo
 
 ### pose
 
-- `pose.translationScaleX`, `pose.translationScaleY` — divisors applied to POSIT X/Y translation; lower values make motion more sensitive. Default/value: `2`, `2`.
+- `pose.translationScaleX`, `pose.translationScaleY` — calibration factors applied after projection-aware POSIT-to-Three.js conversion. `2` is the neutral historical calibration; lower values make motion more sensitive. Default/value: `2`, `2`.
 - `pose.zReference` — reference depth used to remap POSIT depth into scene Z. Default/value: `4500`.
 - `pose.zScale` — divisor for depth conversion; higher values reduce Z movement. `5` / `7`.
 - `pose.farDepthCompensation` — legacy depth fallback; leave at `0` when `sizeBasedScaling` is enabled. Default/value: `0`.
@@ -633,7 +633,7 @@ Current behavior:
 2. The app computes a bounding box, bounding sphere, and vertex normals.
 3. It creates one double-sided `MeshPhongMaterial` from `render.model.material`.
 4. It preserves the STL's authored X/Y origin; it does not use the glTF `bbox` modes to center X/Y.
-5. It stores a Z-face anchor from `placement.bboxZFace` and applies that anchor during tracked positioning. The default `"max"` face is the path used by the shipped config.
+5. It stores a Z-face anchor from `placement.bboxZFace` and applies that anchor during tracked positioning. The shipped config uses the `"min"` face.
 
 STL files do not declare a universal real-world unit. CAD exporters commonly use millimeters, but some write inches or unitless values. Start by checking export units, then tune `modelUnitScale` and `render.model.scale`. If changing `placement.mode` appears to do nothing for an STL, that is expected; only its Z-face choice participates in this loader path.
 
@@ -689,7 +689,7 @@ Forcing the wrong mode usually causes parsing to fail and displays the fallback 
 
 glTF, GLB, and Object JSON support all three placement modes:
 
-- `origin`: preserves the artist-authored X, Y, and Z origin at the tracked QR pose. Use this when the model was deliberately authored around its marker attachment point.
+- `origin`: preserves the artist-authored X, Y, and Z origin at the tracked QR pose. This is the publish default because it attaches the model's intended pivot directly to the QR center.
 - `bbox`: centers the post-normalization bounding box in X/Y and moves the selected Z face to the QR plane. This is the easiest starting point for arbitrary assets.
 - `originXY_bboxZ`: preserves the authored X/Y pivot but moves the selected bounding-box Z face to the QR plane.
 
@@ -737,7 +737,7 @@ Models whose paths end in `.gltf` receive an automatic `-PI/2` X rotation. GLB m
 
 ### The model floats above or cuts through the QR plane
 
-For editor App JSON and Y-up GLB, start with `bbox` and `bboxZFace: "min"`; for Y-up `.gltf`, start with `"max"`. For other Object JSON, inspect the corrected bounds and select the intended contact face. For STL, switch the Z face and inspect its authored origin. For legacy JSON, remember that `geometry.center()` puts the bounding-box center at the pose; a Z offset is usually necessary for a model intended to stand on the marker.
+The default `origin` mode preserves the model's authored attachment point. If an asset was not authored with its pivot on the intended contact point, try `bbox` with `bboxZFace: "min"` for editor App JSON and Y-up GLB, or `"max"` for Y-up `.gltf`. For other Object JSON, inspect the corrected bounds and select the intended contact face. For STL, switch the Z face and inspect its authored origin. For legacy JSON, remember that `geometry.center()` puts the bounding-box center at the pose; a Z offset is usually necessary for a model intended to stand on the marker.
 
 ### The model is black or flat-looking
 

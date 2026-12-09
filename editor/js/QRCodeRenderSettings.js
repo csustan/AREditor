@@ -171,9 +171,9 @@ const QR_CODE_RENDER_SETTING_GROUPS = [
 				path: [ 'render', 'model', 'placement', 'mode' ],
 				label: 'Placement Mode',
 				type: 'select',
-				defaultValue: 'bbox',
+				defaultValue: 'origin',
 				options: { bbox: 'Bounds', origin: 'Origin', originXY_bboxZ: 'Origin XY' },
-				info: 'Controls whether placement uses model bounds, preserves the artist origin, or preserves only the X/Y origin.'
+				info: 'Origin attaches the authored model pivot to the QR center. Bounds and Origin XY provide automatic bounding-box anchoring when needed.'
 			},
 			{
 				path: [ 'render', 'model', 'placement', 'bboxZFace' ],

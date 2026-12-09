@@ -197,6 +197,28 @@ function applyConfiguredPageTitle() {
   document.title = configuredTitle;
 }
 
+/** Reject projection settings that cannot produce finite camera coordinates. */
+function validateProjectionAlignmentConfig(config) {
+  var numericSettings = [
+    { name: 'pose.translationScaleX', value: config.pose.translationScaleX, positive: true },
+    { name: 'pose.translationScaleY', value: config.pose.translationScaleY, positive: true },
+    { name: 'pose.zReference', value: config.pose.zReference, positive: false },
+    { name: 'pose.zScale', value: config.pose.zScale, positive: true },
+    { name: 'render.camera.z', value: config.render.camera.z, positive: false }
+  ];
+
+  numericSettings.forEach(function(setting) {
+    if (!Number.isFinite(setting.value) || (setting.positive && setting.value <= 0)) {
+      throw new Error(setting.name + ' must be ' + (setting.positive ? 'a finite number greater than zero' : 'a finite number'));
+    }
+  });
+
+  var cameraFov = config.render.camera.fov;
+  if (!Number.isFinite(cameraFov) || cameraFov <= 0 || cameraFov >= 180) {
+    throw new Error('render.camera.fov must be a finite number between 0 and 180 degrees');
+  }
+}
+
 /**
  * Load and merge render-config.json before camera or graphics setup begins.
  *
@@ -222,6 +244,7 @@ function loadAppConfig() {
       var configWithoutComments = configText.replace(/\/\/.*$/gm, '');
       var configFromFile = JSON.parse(configWithoutComments);
       APP_CONFIG = deepMerge(DEFAULT_APP_CONFIG, configFromFile);
+      validateProjectionAlignmentConfig(APP_CONFIG);
       console.log('Loaded app config from', CONFIG_PATH);
     })
     .catch(function(error) {
@@ -272,6 +295,8 @@ var geometry, material, mesh, textGeometry, textMesh, textGroup;
 var lastDetectionTime = 0;
 var lastScanAttemptTime = 0;
 var lastPoseUpdateTime = 0;
+  // Invalid pose data can persist for several render frames. Warn once per streak.
+var invalidProjectionWarningActive = false;
   // Raw QR measurements jump slightly from frame to frame. This object remembers
   // the previous pose so new values can be blended toward it for steadier motion.
 var smoothedPose = {
@@ -328,6 +353,89 @@ function centerCorners(corners, canvas, scale) {
       y: Math.round((canvas.height / 2) - (corner.y * scale))
     };
   });
+}
+
+/** Report whether POSIT returned complete, finite translation and rotation data. */
+function hasFinitePoseValues(pose) {
+  if (!pose || !pose.bestTranslation || pose.bestTranslation.length < 3 ||
+      !pose.bestRotation || pose.bestRotation.length < 3) {
+    return false;
+  }
+
+  var index;
+  var rotationIndex;
+  for (index = 0; index < 3; index++) {
+    if (!Number.isFinite(pose.bestTranslation[index]) ||
+        !pose.bestRotation[index] || pose.bestRotation[index].length < 3) {
+      return false;
+    }
+
+    for (rotationIndex = 0; rotationIndex < 3; rotationIndex++) {
+      if (!Number.isFinite(pose.bestRotation[index][rotationIndex])) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
+/** Warn once while invalid projection data persists across render frames. */
+function warnAboutInvalidProjectionPose() {
+  if (!invalidProjectionWarningActive) {
+    console.warn('Skipping invalid QR pose update; retaining the previous pose until projection inputs recover.');
+    invalidProjectionWarningActive = true;
+  }
+}
+
+/**
+ * Convert POSIT camera translation into scene coordinates that project back to
+ * the same image-space point under the configured Three.js camera.
+ */
+function getProjectionAlignedTranslation(poseTranslation, sceneZ, cameraRef, canvasRef) {
+  if (!poseTranslation || poseTranslation.length < 3 || !cameraRef || !cameraRef.position || !canvasRef) {
+    return null;
+  }
+
+  var poseX = poseTranslation[0];
+  var poseY = poseTranslation[1];
+  var poseDepth = poseTranslation[2];
+  var sceneDepth = cameraRef.position.z - sceneZ;
+  var effectiveFov = cameraRef.getEffectiveFOV ? cameraRef.getEffectiveFOV() : cameraRef.fov;
+  var rendererFocalLength = canvasRef.height / (2 * Math.tan((effectiveFov * Math.PI / 180) / 2));
+  // POSIT is initialized with canvas.width as its focal length in startApp().
+  var positFocalLength = canvasRef.width;
+  var translationScaleX = APP_CONFIG.pose.translationScaleX;
+  var translationScaleY = APP_CONFIG.pose.translationScaleY;
+
+  if (!Number.isFinite(poseX) || !Number.isFinite(poseY) ||
+      !Number.isFinite(poseDepth) || poseDepth <= 0 ||
+      !Number.isFinite(sceneZ) || !Number.isFinite(sceneDepth) || sceneDepth <= 0 ||
+      !Number.isFinite(effectiveFov) || effectiveFov <= 0 || effectiveFov >= 180 ||
+      !Number.isFinite(rendererFocalLength) || rendererFocalLength <= 0 ||
+      !Number.isFinite(positFocalLength) || positFocalLength <= 0 ||
+      !Number.isFinite(translationScaleX) || translationScaleX <= 0 ||
+      !Number.isFinite(translationScaleY) || translationScaleY <= 0) {
+    return null;
+  }
+
+  var sceneUnitsPerPoseUnit = (positFocalLength * sceneDepth) / (poseDepth * rendererFocalLength);
+  if (!Number.isFinite(sceneUnitsPerPoseUnit)) {
+    return null;
+  }
+
+  var projectedX = poseX * sceneUnitsPerPoseUnit * (2 / translationScaleX);
+  var projectedY = poseY * sceneUnitsPerPoseUnit * (2 / translationScaleY);
+  if (!Number.isFinite(projectedX) || !Number.isFinite(projectedY)) {
+    return null;
+  }
+
+  return {
+    // A configured value of 2 is the historical neutral calibration. Keeping the
+    // ratio preserves existing sensitivity tuning while correcting the projection.
+    x: projectedX,
+    y: projectedY
+  };
 }
 
 /**
@@ -1526,9 +1634,11 @@ function startApp() {
           // POSIT returns candidate transformations; `bestTranslation` and
           // `bestRotation` are its preferred camera-relative 3D pose.
           var pose = posit.pose(centeredPts);
-          // Convert raw horizontal/vertical translation into scene movement.
-          var newX = pose.bestTranslation[0] / APP_CONFIG.pose.translationScaleX;
-          var newY = pose.bestTranslation[1] / APP_CONFIG.pose.translationScaleY;
+          if (!hasFinitePoseValues(pose)) {
+            warnAboutInvalidProjectionPose();
+            renderer.render(scene, camera);
+            return;
+          }
           // Keep raw depth temporarily because optional compensation uses it.
           var poseZ = pose.bestTranslation[2];
           // `&&` safely produces false if sizeBasedScaling is absent.
@@ -1572,6 +1682,17 @@ function startApp() {
           // Shift depth around zReference, invert its direction for this Three.js
           // scene, and divide it into a practical range of scene units.
           var newZ = (APP_CONFIG.pose.zReference - poseZ) / APP_CONFIG.pose.zScale;
+          // Match the model root's rendered pixel position to POSIT's QR center.
+          // A fixed X/Y divisor cannot remain centered as pose depth changes.
+          var projectedTranslation = getProjectionAlignedTranslation(pose.bestTranslation, newZ, camera, canvas);
+          if (!projectedTranslation) {
+            warnAboutInvalidProjectionPose();
+            renderer.render(scene, camera);
+            return;
+          }
+          invalidProjectionWarningActive = false;
+          var newX = projectedTranslation.x;
+          var newY = projectedTranslation.y;
 
           // POSIT expresses orientation as a 3x3 rotation matrix. Each [row][column]
           // entry says how much one rotated basis axis points along another axis.

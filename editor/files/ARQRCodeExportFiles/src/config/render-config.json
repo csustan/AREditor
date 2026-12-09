@@ -22,9 +22,9 @@
       "modelUnitScale": 1000, // Unit multiplier for the bundled GLB template; editor QR exports use the sidebar setting.
       "scale": 1, // Additional scale multiplier for the bundled GLB template; editor QR exports use the sidebar setting.
       "placement": {
-        // "mode": "origin", // Old mode for quick comparison (artist pivot preserved).
+        "mode": "origin", // Attach the model's authored origin directly to the tracked QR center.
         // "mode": "originXY_bboxZ", // Hybrid mode: keep artist X/Y pivot, but auto-anchor Z to bbox face.
-        "mode": "bbox", // Active mode: centers model bounds in X/Y + bbox Z anchoring.
+        // "mode": "bbox", // Bounds mode: centers model bounds in X/Y + bbox Z anchoring.
         "bboxZFace": "min" // Editor App JSON and Y-up GLB models use +PI/2 X correction, so the base is the min Z face.
       },
       "positionOffset": {
@@ -73,8 +73,8 @@
     }
   },
   "pose": {
-    "translationScaleX": 2, // Divisor for X translation; lower values make motion more sensitive.
-    "translationScaleY": 2, // Divisor for Y translation; lower values make motion more sensitive.
+    "translationScaleX": 2, // X calibration; 2 is neutral, lower values make motion more sensitive.
+    "translationScaleY": 2, // Y calibration; 2 is neutral, lower values make motion more sensitive.
     "zReference": 4500, // Reference depth used to remap POSIT depth to scene Z.
     "zScale": 7, // Divisor for depth conversion; higher values reduce Z movement.
     "farDepthCompensation": 0, // Legacy fallback. Leave at 0 when sizeBasedScaling is enabled.

@@ -2,7 +2,7 @@ const QR_CODE_CONFIG_KEY_PREFIX = 'project/arQRCodeApp/';
 const QR_CODE_RENDER_SETTINGS_VERSION_KEY = QR_CODE_CONFIG_KEY_PREFIX + 'settingsVersion';
 // This schema revision is stored in editor config; increment it when adding a
 // migration so older or unversioned settings are upgraded once and marked current.
-const QR_CODE_RENDER_SETTINGS_VERSION = 4;
+const QR_CODE_RENDER_SETTINGS_VERSION = 5;
 const LEGACY_QR_MODEL_SCALE_DEFAULT = 260.65;
 const DEFAULT_QR_SIZE_MILLIS = 95;
 const LEGACY_QR_SIZE_MILLIS_DEFAULT = 1000;
@@ -10,6 +10,14 @@ const DEFAULT_QR_CAMERA_FAR = 100000;
 const LEGACY_QR_CAMERA_FAR_DEFAULT = 10000;
 const DEFAULT_QR_MAX_CAMERA_SIZE = 1200;
 const LEGACY_QR_MAX_CAMERA_SIZE_DEFAULT = 960;
+const DEFAULT_QR_SIZE_BASED_SCALING_ENABLED = true;
+const LEGACY_QR_SIZE_BASED_SCALING_ENABLED_DEFAULT = false;
+const DEFAULT_QR_SIZE_SCALING_SMOOTHING = 1;
+const LEGACY_QR_SIZE_SCALING_SMOOTHING_DEFAULT = 0.25;
+const DEFAULT_QR_SIZE_SCALING_MIN_MULTIPLIER = 0.1;
+const LEGACY_QR_SIZE_SCALING_MIN_MULTIPLIER_DEFAULT = 0.25;
+const DEFAULT_QR_SIZE_SCALING_MAX_MULTIPLIER = 10;
+const LEGACY_QR_SIZE_SCALING_MAX_MULTIPLIER_DEFAULT = 2;
 
 const QR_CODE_RENDER_SETTING_GROUPS = [
 	{
@@ -26,7 +34,7 @@ const QR_CODE_RENDER_SETTING_GROUPS = [
 				max: 100000,
 				step: 10,
 				precision: 0,
-				info: 'Measured printed QR symbol width in millimeters. This calibrates POSIT pose estimation and Editor App JSON scale.'
+				info: 'Assumed printed QR symbol width in millimeters. This calibrates POSIT pose estimation and Editor App JSON scale; one camera cannot distinguish a physically larger QR from the same QR being closer.'
 			},
 			{
 				path: [ 'tracking', 'qrLostGraceMs' ],
@@ -510,7 +518,7 @@ const QR_CODE_RENDER_SETTING_GROUPS = [
 				min: 0,
 				step: 0.01,
 				precision: 4,
-				info: 'Ignores per-update X, Y, and Z translation changes smaller than this amount.'
+				info: 'Ignores per-update translation changes below this scene-unit threshold. X/Y are converted to screen pixels at the tracked depth.'
 			},
 			{
 				path: [ 'pose', 'maxPositionStep' ],
@@ -520,7 +528,7 @@ const QR_CODE_RENDER_SETTING_GROUPS = [
 				min: 0,
 				step: 0.1,
 				precision: 4,
-				info: 'Largest allowed translation jump per update. Zero disables position clamping.'
+				info: 'Largest scene-unit translation jump per update. X/Y are converted at the tracked depth; zero disables clamping.'
 			},
 			{
 				path: [ 'pose', 'maxRotationStep' ],
@@ -556,42 +564,32 @@ const QR_CODE_RENDER_SETTING_GROUPS = [
 		]
 	},
 	{
-		title: 'Size-Based Scaling',
-		description: 'Optionally adds model scaling based on the QR code\'s pixel size. It is disabled by default because camera perspective already scales the model with the target.',
+		title: 'Marker-Relative Scaling',
+		description: 'Preserves the visual model-to-QR ratio by converting the detected QR width from pixels into scene units at the model\'s rendered depth.',
 		settings: [
 			{
 				path: [ 'pose', 'sizeBasedScaling', 'enabled' ],
 				label: 'Enabled',
 				type: 'boolean',
-				defaultValue: false,
-				info: 'Adds an extra multiplier based on measured QR edge pixels; disabled by default to preserve the model-to-marker ratio.'
-			},
-			{
-				path: [ 'pose', 'sizeBasedScaling', 'referenceEdgePx' ],
-				label: 'Reference Edge (px)',
-				type: 'number',
-				defaultValue: 0,
-				min: 0,
-				step: 1,
-				precision: 2,
-				info: 'Reference QR edge size in pixels. Zero calibrates automatically from the first tracked frame.'
+				defaultValue: DEFAULT_QR_SIZE_BASED_SCALING_ENABLED,
+				info: 'Keeps the rendered model proportional to the detected QR footprint. Absolute pose still assumes the printed width configured by QR Size.'
 			},
 			{
 				path: [ 'pose', 'sizeBasedScaling', 'smoothingFactor' ],
 				label: 'Smoothing Factor',
 				type: 'number',
-				defaultValue: 0.25,
+				defaultValue: DEFAULT_QR_SIZE_SCALING_SMOOTHING,
 				min: 0,
 				max: 1,
 				step: 0.01,
 				precision: 3,
-				info: 'Blend amount for dynamic scale updates. Lower values are steadier; higher values respond faster.'
+				info: 'Blend amount for marker-relative scale updates. One applies each measurement immediately; lower values reduce jitter but add lag.'
 			},
 			{
 				path: [ 'pose', 'sizeBasedScaling', 'minMultiplier' ],
 				label: 'Minimum Multiplier',
 				type: 'number',
-				defaultValue: 0.25,
+				defaultValue: DEFAULT_QR_SIZE_SCALING_MIN_MULTIPLIER,
 				min: 0,
 				step: 0.01,
 				precision: 4,
@@ -601,7 +599,7 @@ const QR_CODE_RENDER_SETTING_GROUPS = [
 				path: [ 'pose', 'sizeBasedScaling', 'maxMultiplier' ],
 				label: 'Maximum Multiplier',
 				type: 'number',
-				defaultValue: 2,
+				defaultValue: DEFAULT_QR_SIZE_SCALING_MAX_MULTIPLIER,
 				min: 0,
 				step: 0.01,
 				precision: 4,
@@ -869,11 +867,17 @@ function migrateQRCodeRenderSettings( config ) {
 
 	const modelScaleKey = getQRCodeSettingConfigKey( { path: [ 'render', 'model', 'scale' ] } );
 	const sizeBasedScalingKey = getQRCodeSettingConfigKey( { path: [ 'pose', 'sizeBasedScaling', 'enabled' ] } );
+	const sizeScalingSmoothingKey = getQRCodeSettingConfigKey( { path: [ 'pose', 'sizeBasedScaling', 'smoothingFactor' ] } );
+	const sizeScalingMinMultiplierKey = getQRCodeSettingConfigKey( { path: [ 'pose', 'sizeBasedScaling', 'minMultiplier' ] } );
+	const sizeScalingMaxMultiplierKey = getQRCodeSettingConfigKey( { path: [ 'pose', 'sizeBasedScaling', 'maxMultiplier' ] } );
 	const qrSizeKey = getQRCodeSettingConfigKey( { path: [ 'tracking', 'qrSizeMillis' ] } );
 	const cameraFarKey = getQRCodeSettingConfigKey( { path: [ 'render', 'camera', 'far' ] } );
 	const maxCameraSizeKey = getQRCodeSettingConfigKey( { path: [ 'tracking', 'maxCameraSize' ] } );
 	const updates = [ QR_CODE_RENDER_SETTINGS_VERSION_KEY, QR_CODE_RENDER_SETTINGS_VERSION ];
 	const storedModelScale = Number( config.getKey( modelScaleKey ) );
+	const storedSizeScalingSmoothing = Number( config.getKey( sizeScalingSmoothingKey ) );
+	const storedSizeScalingMinMultiplier = Number( config.getKey( sizeScalingMinMultiplierKey ) );
+	const storedSizeScalingMaxMultiplier = Number( config.getKey( sizeScalingMaxMultiplierKey ) );
 	const storedQrSize = Number( config.getKey( qrSizeKey ) );
 	const storedCameraFar = Number( config.getKey( cameraFarKey ) );
 	const storedMaxCameraSize = Number( config.getKey( maxCameraSizeKey ) );
@@ -885,9 +889,30 @@ function migrateQRCodeRenderSettings( config ) {
 
 	}
 
-	if ( config.getKey( sizeBasedScalingKey ) === true ) {
+	if ( config.getKey( sizeBasedScalingKey ) === LEGACY_QR_SIZE_BASED_SCALING_ENABLED_DEFAULT ) {
 
-		updates.push( sizeBasedScalingKey, false );
+		updates.push( sizeBasedScalingKey, DEFAULT_QR_SIZE_BASED_SCALING_ENABLED );
+
+	}
+
+	if ( Number.isFinite( storedSizeScalingSmoothing ) &&
+		Math.abs( storedSizeScalingSmoothing - LEGACY_QR_SIZE_SCALING_SMOOTHING_DEFAULT ) < 0.000001 ) {
+
+		updates.push( sizeScalingSmoothingKey, DEFAULT_QR_SIZE_SCALING_SMOOTHING );
+
+	}
+
+	if ( Number.isFinite( storedSizeScalingMinMultiplier ) &&
+		Math.abs( storedSizeScalingMinMultiplier - LEGACY_QR_SIZE_SCALING_MIN_MULTIPLIER_DEFAULT ) < 0.000001 ) {
+
+		updates.push( sizeScalingMinMultiplierKey, DEFAULT_QR_SIZE_SCALING_MIN_MULTIPLIER );
+
+	}
+
+	if ( Number.isFinite( storedSizeScalingMaxMultiplier ) &&
+		Math.abs( storedSizeScalingMaxMultiplier - LEGACY_QR_SIZE_SCALING_MAX_MULTIPLIER_DEFAULT ) < 0.000001 ) {
+
+		updates.push( sizeScalingMaxMultiplierKey, DEFAULT_QR_SIZE_SCALING_MAX_MULTIPLIER );
 
 	}
 

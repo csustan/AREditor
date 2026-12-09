@@ -78,15 +78,14 @@
     "zReference": 4500, // Reference depth used to remap POSIT depth to scene Z.
     "zScale": 7, // Divisor for depth conversion; higher values reduce Z movement.
     "farDepthCompensation": 0, // Legacy fallback. Leave at 0 when sizeBasedScaling is enabled.
-    "translationDeadzone": 0, // Ignore tiny per-update translation deltas below this threshold on X/Y/Z.
-    "maxPositionStep": 0, // Clamp the largest allowed X/Y/Z translation jump per pose update; 0 disables clamping.
+    "translationDeadzone": 0, // Scene-unit threshold; X/Y are converted to pixels at the tracked depth.
+    "maxPositionStep": 0, // Max scene-unit jump; X/Y are converted at the tracked depth; 0 disables clamping.
     "maxRotationStep": 0, // Clamp the largest allowed rotation jump (radians) per pose update; 0 disables clamping.
     "sizeBasedScaling": {
-      "enabled": false, // Keep a fixed model-to-QR ratio; perspective scales both with camera distance.
-      "referenceEdgePx": 0, // 0 = auto-calibrate from first tracked frame; set a fixed value for repeatable calibration.
-      "smoothingFactor": 0.25, // Smooths scale updates; lower is steadier, higher is more responsive.
-      "minMultiplier": 0.25, // Lower clamp for dynamic scale multiplier.
-      "maxMultiplier": 2 // Upper clamp for dynamic scale multiplier.
+      "enabled": true, // Keep a fixed model-to-QR ratio; perspective scales both with camera distance.
+      "smoothingFactor": 1, // Apply each marker-size measurement immediately; lower values reduce jitter.
+      "minMultiplier": 0.1, // Lower clamp for dynamic scale multiplier.
+      "maxMultiplier": 10 // Upper clamp for dynamic scale multiplier.
     },
     "rotationPrecision": 100, // Rotation rounding factor (100 = 2 decimal places).
     "rotationDeadzone": 0.3, // Ignore tiny rotation values below this threshold to reduce jitter.

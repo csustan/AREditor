@@ -276,7 +276,7 @@ Values below are shown as `main.js default` / `render-config.json value` when th
 
 ### tracking
 
-- `tracking.qrSizeMillis` — measured printed QR symbol width in millimeters; used by POSIT for pose estimation and to convert Editor App JSON units. Default/value: `95` for the supplied printed marker. Change it if the printed symbol has a different width.
+- `tracking.qrSizeMillis` — assumed printed QR symbol width in millimeters; used by POSIT for pose estimation and to convert Editor App JSON units. Default/value: `95` for the supplied printed marker. Change it if the printed symbol has a different width.
 - `tracking.qrLostGraceMs` — how long (ms) the overlay stays visible after the QR code disappears. Default/value: `200`.
 - `tracking.scanIntervalMs` — minimum delay between decode attempts; `0` decodes every frame. Default/value: `0`.
 - `tracking.poseUpdateIntervalMs` — minimum delay between applied pose updates; `0` applies every decoded frame. Default/value: `0`.
@@ -341,15 +341,16 @@ Not present in `DEFAULT_APP_CONFIG`; only available when `render-config.json` lo
 - `pose.zReference` — reference depth used to remap POSIT depth into scene Z. Default/value: `4500`.
 - `pose.zScale` — divisor for depth conversion; higher values reduce Z movement. `5` / `7`.
 - `pose.farDepthCompensation` — legacy depth fallback; leave at `0` when `sizeBasedScaling` is enabled. Default/value: `0`.
-- `pose.translationDeadzone` — ignores per-update X/Y/Z translation deltas below this threshold. Default/value: `0`.
-- `pose.maxPositionStep` — clamps the largest allowed X/Y/Z translation jump per pose update; `0` disables clamping. Default/value: `0`.
+- `pose.translationDeadzone` — ignores per-update translation deltas below this scene-unit threshold. X/Y are converted to screen pixels at the tracked depth before filtering. Default/value: `0`.
+- `pose.maxPositionStep` — clamps the largest allowed scene-unit translation jump per pose update. X/Y are converted at the tracked depth; `0` disables clamping. Default/value: `0`.
 - `pose.maxRotationStep` — clamps the largest allowed rotation jump (radians) per pose update; `0` disables clamping. Default/value: `0`.
-- `pose.sizeBasedScaling.enabled` — optionally adds scale from measured QR pixel size. Disabled by default (`false`); camera perspective already scales the model with the QR target.
-- `pose.sizeBasedScaling.referenceEdgePx` — `0` auto-calibrates from the first tracked frame; set a fixed value for repeatable calibration. Default/value: `0`.
-- `pose.sizeBasedScaling.smoothingFactor` — smooths scale updates; lower is steadier, higher is more responsive. Default/value: `0.25`.
-- `pose.sizeBasedScaling.minMultiplier`, `pose.sizeBasedScaling.maxMultiplier` — clamp range for the dynamic scale multiplier. Default/value: `0.25`, `2`.
+- `pose.sizeBasedScaling.enabled` — keeps the rendered model proportional to the detected QR footprint by converting its measured pixel width into scene units at the model's rendered depth. Default/value: `true`.
+- `pose.sizeBasedScaling.smoothingFactor` — smooths marker-relative scale updates; `1` applies each measurement immediately, while lower values reduce jitter. Default/value: `1`.
+- `pose.sizeBasedScaling.minMultiplier`, `pose.sizeBasedScaling.maxMultiplier` — safety clamp for the dynamic scale multiplier. Default/value: `0.1`, `10`.
 - `pose.rotationPrecision` — rotation rounding factor (`100` = 2 decimal places). Default/value: `100`.
 - `pose.rotationDeadzone` — ignores rotation values below this threshold to reduce jitter. `0.1` / `0.3`.
+
+Tracked X/Y remain centered screen coordinates through deadzone, clamping, and smoothing. Immediately before rendering, the app converts that filtered point to scene X/Y using the model root's final Z after configured depth offsets, dynamic scale, and STL anchoring. The optional text label is converted independently at its own final Z. This prevents depth adjustments from moving either attachment point away from the filtered QR center.
 - `pose.smoothing.enabled` — enables interpolation smoothing on position and rotation. Default/value: `true`.
 - `pose.smoothing.factor` — smoothing blend amount per frame; lower is smoother but laggier. `0.35` / `0.25`.
 - `pose.axisSmoothing.enabled` — overrides position smoothing per axis instead of one shared factor. Default/value: `false`.
@@ -565,7 +566,9 @@ With the defaults (`modelUnitScale: 1`, `qrSizeMillis: 95`, and `render.model.sc
 
 For other formats, `unit scale` comes from `render.model.modelUnitScale` when present. If omitted, the loader uses `tracking.qrSizeMillis` for glTF/GLB and `1` for STL/JSON. Those formats retain the `translationScaleX` conversion shown above.
 
-When `pose.sizeBasedScaling.enabled` is explicitly set to `true`, the app measures the average QR edge length in pixels. It divides that measurement by `referenceEdgePx` to produce an additional dynamic multiplier, clamps it between `minMultiplier` and `maxMultiplier`, and smooths it. With `referenceEdgePx: 0`, the first valid tracked frame becomes the baseline multiplier of `1`. This option is off by default so perspective changes don't alter the model-to-QR ratio.
+When `pose.sizeBasedScaling.enabled` is `true`, the app measures the average QR edge length in pixels, converts it to scene units at the model's final filtered depth, and divides by `tracking.qrSizeMillis`. The resulting dynamic multiplier is clamped between `minMultiplier` and `maxMultiplier` and optionally smoothed. This preserves the visual model-to-QR ratio when a QR with a different physical size is substituted, and the default smoothing value of `1` applies the new size immediately.
+
+A single camera cannot determine whether a QR appears larger because the printed symbol is physically larger or because the same symbol moved closer. Marker-relative scaling preserves the visual ratio in either case, but absolute real-world distance and pose still use `tracking.qrSizeMillis` as the assumed printed width.
 
 The final rendered scale is approximately:
 

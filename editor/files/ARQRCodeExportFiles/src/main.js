@@ -94,16 +94,14 @@ var DEFAULT_APP_CONFIG = {
     // Limit one-frame position or rotation jumps; zero disables each limit.
     maxPositionStep: 0,
     maxRotationStep: 0,
-    // Optionally resize the model according to the QR's measured pixel width.
+    // Keep the model's rendered size proportional to the detected QR footprint.
     sizeBasedScaling: {
-      enabled: false,
-      // Zero learns the first detected size; a positive value fixes the baseline.
-      referenceEdgePx: 0,
-      // Fraction of each new measurement blended into the saved scale.
-      smoothingFactor: 0.25,
+      enabled: true,
+      // One applies each measurement immediately; lower values reduce jitter.
+      smoothingFactor: 1,
       // Bounds prevent one noisy measurement from making the model tiny or huge.
-      minMultiplier: 0.25,
-      maxMultiplier: 2
+      minMultiplier: 0.1,
+      maxMultiplier: 10
     },
     // Rotation values are rounded, then tiny values are treated as zero.
     rotationPrecision: 100,
@@ -301,7 +299,7 @@ var invalidProjectionWarningActive = false;
   // the previous pose so new values can be blended toward it for steadier motion.
 var smoothedPose = {
   initialized: false,
-    // x/y/z are position; thetaX/thetaY/thetaZ are rotation angles in radians.
+    // x/y are centered screen pixels, z is scene depth, and theta values are radians.
   x: 0,
   y: 0,
   z: 0,
@@ -309,11 +307,10 @@ var smoothedPose = {
   thetaY: 0,
   thetaZ: 0
 };
-// Keep the learned reference width and previous multiplier between frames. This
-// makes optional QR-size-based model scaling stable instead of visibly pulsing.
+// Keep the previous multiplier between frames so optional smoothing can reduce
+// visible size changes caused by slightly noisy corner detections.
 var scaleTracking = {
   initialized: false,
-  referenceEdgePx: 0,
   multiplier: 1
 };
 // Visibility and final model scale are also interpolated across render frames.
@@ -389,20 +386,17 @@ function warnAboutInvalidProjectionPose() {
 }
 
 /**
- * Convert POSIT camera translation into scene coordinates that project back to
- * the same image-space point under the configured Three.js camera.
+ * Convert POSIT translation into a calibrated point measured from screen center.
+ * Keeping this point in pixels lets smoothing remain stable while scene Z changes.
  */
-function getProjectionAlignedTranslation(poseTranslation, sceneZ, cameraRef, canvasRef) {
-  if (!poseTranslation || poseTranslation.length < 3 || !cameraRef || !cameraRef.position || !canvasRef) {
+function getProjectionAlignedScreenPoint(poseTranslation, canvasRef) {
+  if (!poseTranslation || poseTranslation.length < 3 || !canvasRef) {
     return null;
   }
 
   var poseX = poseTranslation[0];
   var poseY = poseTranslation[1];
   var poseDepth = poseTranslation[2];
-  var sceneDepth = cameraRef.position.z - sceneZ;
-  var effectiveFov = cameraRef.getEffectiveFOV ? cameraRef.getEffectiveFOV() : cameraRef.fov;
-  var rendererFocalLength = canvasRef.height / (2 * Math.tan((effectiveFov * Math.PI / 180) / 2));
   // POSIT is initialized with canvas.width as its focal length in startApp().
   var positFocalLength = canvasRef.width;
   var translationScaleX = APP_CONFIG.pose.translationScaleX;
@@ -410,22 +404,14 @@ function getProjectionAlignedTranslation(poseTranslation, sceneZ, cameraRef, can
 
   if (!Number.isFinite(poseX) || !Number.isFinite(poseY) ||
       !Number.isFinite(poseDepth) || poseDepth <= 0 ||
-      !Number.isFinite(sceneZ) || !Number.isFinite(sceneDepth) || sceneDepth <= 0 ||
-      !Number.isFinite(effectiveFov) || effectiveFov <= 0 || effectiveFov >= 180 ||
-      !Number.isFinite(rendererFocalLength) || rendererFocalLength <= 0 ||
       !Number.isFinite(positFocalLength) || positFocalLength <= 0 ||
       !Number.isFinite(translationScaleX) || translationScaleX <= 0 ||
       !Number.isFinite(translationScaleY) || translationScaleY <= 0) {
     return null;
   }
 
-  var sceneUnitsPerPoseUnit = (positFocalLength * sceneDepth) / (poseDepth * rendererFocalLength);
-  if (!Number.isFinite(sceneUnitsPerPoseUnit)) {
-    return null;
-  }
-
-  var projectedX = poseX * sceneUnitsPerPoseUnit * (2 / translationScaleX);
-  var projectedY = poseY * sceneUnitsPerPoseUnit * (2 / translationScaleY);
+  var projectedX = (poseX * positFocalLength / poseDepth) * (2 / translationScaleX);
+  var projectedY = (poseY * positFocalLength / poseDepth) * (2 / translationScaleY);
   if (!Number.isFinite(projectedX) || !Number.isFinite(projectedY)) {
     return null;
   }
@@ -435,6 +421,51 @@ function getProjectionAlignedTranslation(poseTranslation, sceneZ, cameraRef, can
     // ratio preserves existing sensitivity tuning while correcting the projection.
     x: projectedX,
     y: projectedY
+  };
+}
+
+/** Return the scene distance represented by one screen pixel at a given scene Z. */
+function getSceneUnitsPerScreenPixel(sceneZ, cameraRef, canvasRef) {
+  if (!cameraRef || !cameraRef.position || !canvasRef) {
+    return null;
+  }
+
+  var sceneDepth = cameraRef.position.z - sceneZ;
+  var effectiveFov = cameraRef.getEffectiveFOV ? cameraRef.getEffectiveFOV() : cameraRef.fov;
+  var rendererFocalLength = canvasRef.height / (2 * Math.tan((effectiveFov * Math.PI / 180) / 2));
+
+  if (!Number.isFinite(sceneZ) || !Number.isFinite(sceneDepth) || sceneDepth <= 0 ||
+      !Number.isFinite(effectiveFov) || effectiveFov <= 0 || effectiveFov >= 180 ||
+      !Number.isFinite(rendererFocalLength) || rendererFocalLength <= 0) {
+    return null;
+  }
+
+  var sceneUnitsPerScreenPixel = sceneDepth / rendererFocalLength;
+  return Number.isFinite(sceneUnitsPerScreenPixel) && sceneUnitsPerScreenPixel > 0
+    ? sceneUnitsPerScreenPixel
+    : null;
+}
+
+/** Project a centered screen point onto the plane at the supplied scene Z. */
+function getSceneTranslationForScreenPoint(screenPoint, sceneZ, cameraRef, canvasRef) {
+  if (!screenPoint || !Number.isFinite(screenPoint.x) || !Number.isFinite(screenPoint.y)) {
+    return null;
+  }
+
+  var sceneUnitsPerScreenPixel = getSceneUnitsPerScreenPixel(sceneZ, cameraRef, canvasRef);
+  if (sceneUnitsPerScreenPixel === null) {
+    return null;
+  }
+
+  var sceneX = screenPoint.x * sceneUnitsPerScreenPixel;
+  var sceneY = screenPoint.y * sceneUnitsPerScreenPixel;
+  if (!Number.isFinite(sceneX) || !Number.isFinite(sceneY)) {
+    return null;
+  }
+
+  return {
+    x: sceneX,
+    y: sceneY
   };
 }
 
@@ -465,15 +496,14 @@ function getAverageQrEdgeLength(corners) {
 }
 
 /**
- * Calculate a model-scale multiplier from the QR's current on-screen size.
+ * Calculate a model-scale multiplier that preserves the model-to-QR ratio.
  *
- * The ratio `current edge / reference edge` is 1 at the baseline, below 1 when
- * the QR appears smaller, and above 1 when it appears larger. Configuration can
- * clamp and smooth that ratio before the renderer uses it.
+ * The QR's measured pixel edge is converted to scene units at the model's
+ * rendered depth. Dividing by the configured marker width produces the scale
+ * needed for one marker-relative model unit to remain one QR width on screen,
+ * even when a differently sized printed QR is substituted.
  */
-function getSizeScaleMultiplier(corners) {
-  // Optional physically grounded scaling mode:
-  // model scale follows measured QR size in pixels each frame.
+function getSizeScaleMultiplier(corners, sceneZ, cameraRef, canvasRef) {
   var scaleCfg = APP_CONFIG.pose.sizeBasedScaling || {};
   if (!scaleCfg.enabled) {
     return 1;
@@ -485,28 +515,14 @@ function getSizeScaleMultiplier(corners) {
     return scaleTracking.multiplier || 1;
   }
 
-  var referenceEdgePx = scaleCfg.referenceEdgePx;
-  if (!(referenceEdgePx > 0)) {
-    // Auto-calibration mode: first valid tracked frame becomes baseline size.
-    // This branch also marks runtime state initialized. On that first frame the
-    // measured/reference ratio is exactly 1, so smoothing begins at neutral scale.
-    if (!scaleTracking.initialized) {
-      scaleTracking.referenceEdgePx = measuredEdgePx;
-      scaleTracking.multiplier = 1;
-      scaleTracking.initialized = true;
-    }
-    referenceEdgePx = scaleTracking.referenceEdgePx;
+  var sceneUnitsPerScreenPixel = getSceneUnitsPerScreenPixel(sceneZ, cameraRef, canvasRef);
+  var configuredQrWidth = APP_CONFIG.tracking.qrSizeMillis;
+  if (sceneUnitsPerScreenPixel === null || !(configuredQrWidth > 0)) {
+    return scaleTracking.multiplier || 1;
   }
 
-  // This can occur only when neither configuration nor auto-calibration
-  // produced a positive reference. A neutral multiplier is the safest result.
-  if (!(referenceEdgePx > 0)) {
-    return 1;
-  }
-
-  // If measured QR looks smaller than reference, multiplier shrinks (< 1).
-  // If it looks larger, multiplier grows (> 1).
-  var multiplier = measuredEdgePx / referenceEdgePx;
+  var measuredQrWidthInScene = measuredEdgePx * sceneUnitsPerScreenPixel;
+  var multiplier = measuredQrWidthInScene / configuredQrWidth;
   // Clamps limit extreme changes caused by noisy or partial detections.
   if (scaleCfg.minMultiplier !== undefined) {
     multiplier = Math.max(scaleCfg.minMultiplier, multiplier);
@@ -518,8 +534,6 @@ function getSizeScaleMultiplier(corners) {
   var smoothing = scaleCfg.smoothingFactor;
   if (smoothing > 0 && smoothing < 1) {
     // Exponential smoothing reduces visible "pumping" from noisy detections.
-    // With a fixed configured reference, this is the branch that initializes the
-    // first multiplier. Auto-calibration initialized it in the earlier branch.
     if (!scaleTracking.initialized) {
       scaleTracking.multiplier = multiplier;
       scaleTracking.initialized = true;
@@ -1643,7 +1657,6 @@ function startApp() {
           var poseZ = pose.bestTranslation[2];
           // `&&` safely produces false if sizeBasedScaling is absent.
           var sizeBasedScalingEnabled = APP_CONFIG.pose.sizeBasedScaling && APP_CONFIG.pose.sizeBasedScaling.enabled;
-          var dynamicScaleMultiplier = getSizeScaleMultiplier(centeredPts);
           // Read all movement guards once so the math below stays understandable.
           var translationDeadzone = APP_CONFIG.pose.translationDeadzone || 0;
           var maxPositionStep = APP_CONFIG.pose.maxPositionStep || 0;
@@ -1682,17 +1695,25 @@ function startApp() {
           // Shift depth around zReference, invert its direction for this Three.js
           // scene, and divide it into a practical range of scene units.
           var newZ = (APP_CONFIG.pose.zReference - poseZ) / APP_CONFIG.pose.zScale;
-          // Match the model root's rendered pixel position to POSIT's QR center.
-          // A fixed X/Y divisor cannot remain centered as pose depth changes.
-          var projectedTranslation = getProjectionAlignedTranslation(pose.bestTranslation, newZ, camera, canvas);
-          if (!projectedTranslation) {
+          // Keep the calibrated QR center in screen pixels through filtering. Scene
+          // X/Y are derived later, after the model's final rendered Z is known.
+          var projectedScreenPoint = getProjectionAlignedScreenPoint(pose.bestTranslation, canvas);
+          var sceneUnitsPerScreenPixel = getSceneUnitsPerScreenPixel(newZ, camera, canvas);
+          if (!projectedScreenPoint || sceneUnitsPerScreenPixel === null) {
             warnAboutInvalidProjectionPose();
             renderer.render(scene, camera);
             return;
           }
-          invalidProjectionWarningActive = false;
-          var newX = projectedTranslation.x;
-          var newY = projectedTranslation.y;
+          var newX = projectedScreenPoint.x;
+          var newY = projectedScreenPoint.y;
+          // Existing position thresholds remain configured in scene units. Convert
+          // only their X/Y use to pixels at this pose depth; Z remains scene-space.
+          var screenTranslationDeadzone = translationDeadzone > 0
+            ? translationDeadzone / sceneUnitsPerScreenPixel
+            : 0;
+          var screenMaxPositionStep = maxPositionStep > 0
+            ? maxPositionStep / sceneUnitsPerScreenPixel
+            : 0;
 
           // POSIT expresses orientation as a 3x3 rotation matrix. Each [row][column]
           // entry says how much one rotated basis axis points along another axis.
@@ -1727,10 +1748,10 @@ function startApp() {
             if (translationDeadzone > 0) {
               // Reuse the saved axis value when the proposed change is too small
               // to be intentional movement rather than detector noise.
-              if (Math.abs(newX - smoothedPose.x) < translationDeadzone) {
+              if (Math.abs(newX - smoothedPose.x) < screenTranslationDeadzone) {
                 newX = smoothedPose.x;
               }
-              if (Math.abs(newY - smoothedPose.y) < translationDeadzone) {
+              if (Math.abs(newY - smoothedPose.y) < screenTranslationDeadzone) {
                 newY = smoothedPose.y;
               }
               if (Math.abs(newZ - smoothedPose.z) < translationDeadzone) {
@@ -1740,8 +1761,8 @@ function startApp() {
 
             // Clamp each position and angle independently. A configured zero
             // reaches the target immediately because clampDelta disables itself.
-            newX = clampDelta(newX, smoothedPose.x, maxPositionStep);
-            newY = clampDelta(newY, smoothedPose.y, maxPositionStep);
+            newX = clampDelta(newX, smoothedPose.x, screenMaxPositionStep);
+            newY = clampDelta(newY, smoothedPose.y, screenMaxPositionStep);
             newZ = clampDelta(newZ, smoothedPose.z, maxPositionStep);
             thetaX = clampDelta(thetaX, smoothedPose.thetaX, maxRotationStep);
             thetaY = clampDelta(thetaY, smoothedPose.thetaY, maxRotationStep);
@@ -1790,10 +1811,9 @@ function startApp() {
             thetaZ = smoothedPose.thetaZ;
           }
 
-          // Apply tracked horizontal/vertical position plus optional manual
-          // alignment offsets from render-config.json.
-          mesh.position.x = newX + APP_CONFIG.render.model.positionOffset.x;
-          mesh.position.y = newY + APP_CONFIG.render.model.positionOffset.y;
+          // Use the final filtered depth so scale and position agree in the same
+          // rendered frame when the marker size changes.
+          var dynamicScaleMultiplier = getSizeScaleMultiplier(centeredPts, newZ, camera, canvas);
 
           // `undefined` means this asset has no saved uniform base scale. Every
           // model constructed by this file normally provides one in userData.
@@ -1815,20 +1835,14 @@ function startApp() {
             if (scaleSmoothingEnabled) {
               if (renderState.scale === null) {
                 // Seed the first value directly so it does not grow from zero.
-                renderState.scale = targetScale;
+                dynamicScale = targetScale;
               } else {
                 // Blend a fraction of the remaining difference on each update.
-                renderState.scale += (targetScale - renderState.scale) * scaleSmoothingFactor;
+                dynamicScale = renderState.scale + ((targetScale - renderState.scale) * scaleSmoothingFactor);
               }
-              dynamicScale = renderState.scale;
             } else {
               dynamicScale = targetScale;
-              renderState.scale = targetScale;
             }
-
-            // Set X, Y, and Z equally to avoid stretching the model's proportions.
-            mesh.scale.set(dynamicScale, dynamicScale, dynamicScale);
-            updateQRShadowCameras(mesh, dynamicScale);
           }
 
           // STL meshes can save the distance from their origin to a selected
@@ -1846,7 +1860,37 @@ function startApp() {
           }
           // Subtracting the anchor offset places the selected model face on the
           // tracked marker plane, then adds any user-configured Z adjustment.
-          mesh.position.z = newZ + APP_CONFIG.render.model.positionOffset.z - anchorOffsetZ;
+          var finalModelZ = newZ + APP_CONFIG.render.model.positionOffset.z - anchorOffsetZ;
+          var finalModelTranslation = getSceneTranslationForScreenPoint(
+            { x: newX, y: newY },
+            finalModelZ,
+            camera,
+            canvas
+          );
+          var finalTextZ = newZ + APP_CONFIG.render.text.zOffset;
+          var finalTextTranslation = textGroup
+            ? getSceneTranslationForScreenPoint({ x: newX, y: newY }, finalTextZ, camera, canvas)
+            : null;
+
+          if (!finalModelTranslation || (textGroup && !finalTextTranslation)) {
+            warnAboutInvalidProjectionPose();
+            renderer.render(scene, camera);
+            return;
+          }
+          invalidProjectionWarningActive = false;
+
+          if (dynamicScale !== undefined) {
+            renderState.scale = dynamicScale;
+            // Set X, Y, and Z equally to avoid stretching the model's proportions.
+            mesh.scale.set(dynamicScale, dynamicScale, dynamicScale);
+            updateQRShadowCameras(mesh, dynamicScale);
+          }
+
+          // Reproject at the actual root depth so Z offsets and anchors cannot
+          // move the model's authored attachment point away from the QR center.
+          mesh.position.x = finalModelTranslation.x + APP_CONFIG.render.model.positionOffset.x;
+          mesh.position.y = finalModelTranslation.y + APP_CONFIG.render.model.positionOffset.y;
+          mesh.position.z = finalModelZ;
 
           // GLB and published editor-scene wrapping store -1 because their corrected
           // axes need pitch reversed; other formats use the neutral multiplier of 1.
@@ -1863,9 +1907,9 @@ function startApp() {
           // so text can sit above/in front of the model instead of intersecting it.
           if(textGroup) {
             textGroup.visible = APP_CONFIG.render.text.enabled;
-            textGroup.position.x = newX;
-            textGroup.position.y = newY + APP_CONFIG.render.text.yOffset;
-            textGroup.position.z = newZ + APP_CONFIG.render.text.zOffset;
+            textGroup.position.x = finalTextTranslation.x;
+            textGroup.position.y = finalTextTranslation.y + APP_CONFIG.render.text.yOffset;
+            textGroup.position.z = finalTextZ;
             textGroup.rotation.x = thetaX;
             textGroup.rotation.y = thetaY;
             textGroup.rotation.z = thetaZ;
@@ -1899,9 +1943,10 @@ function startApp() {
           lastPoseUpdateTime = 0;
           renderState.scale = null;
           renderState.visibilityAlpha = 0;
-          // Return scale to a neutral multiplier. The learned reference edge
-          // remains stored, so later tracking uses the same calibrated baseline.
+          // Seed optional scale smoothing from the next real measurement instead
+          // of blending from a stale marker size after tracking resumes.
           scaleTracking.multiplier = 1;
+          scaleTracking.initialized = false;
         }
         // The camera/video continues separately, but WebGL must still clear and
         // draw its transparent canvas while no fresh QR pose exists.

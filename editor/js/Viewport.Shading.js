@@ -71,7 +71,9 @@ function ViewportShading( editor ) {
 
 	function updateMarkerRulerControlsVisibility() {
 
-		const showControls = editor.viewportMarkerPreview === 'ar' || editor.viewportMarkerPreview === 'nft';
+		const showControls = editor.viewportMarkerPreview === 'ar' ||
+			editor.viewportMarkerPreview === 'nft' ||
+			editor.viewportMarkerPreview === 'qr';
 		markerRulerControls.style.display = showControls ? '' : 'none';
 
 	}

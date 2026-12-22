@@ -384,6 +384,25 @@ select {
 	bottom: 0;
 }
 
+#webgl-error {
+	box-sizing: border-box;
+	max-width: 640px;
+	margin: 80px auto;
+	padding: 24px 32px;
+	border: 1px solid #d88;
+	border-radius: 4px;
+	background: rgba(192, 32, 32, 0.08);
+	line-height: 1.5;
+}
+
+	#webgl-error h1 {
+		margin-top: 0;
+	}
+
+	#webgl-error li + li {
+		margin-top: 8px;
+	}
+
 #menubar {
 	position: absolute;
 	width: 100%;

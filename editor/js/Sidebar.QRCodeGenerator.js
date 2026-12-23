@@ -1,11 +1,13 @@
 // Import the editor's small UI wrapper classes. They create normal HTML
 // elements while providing chainable methods such as setWidth() and onChange().
 import {
-	UISpan, UIRow, UIText, UIInput, UISelect, UICheckbox, UIColor, UINumber, UIButton, UIHorizontalRule
+	UISpan, UIRow, UIText, UIInput, UISelect, UICheckbox, UIColor, UINumber, UIButton, UIHorizontalRule, UITabbedPanel
 } from './libs/ui.js';
 import QRCode from '../../src/esmodqrcodegenerator.js';
 import {
 	QR_CODE_RENDER_SETTING_GROUPS,
+	QR_CODE_TRACKING_PRESETS,
+	QR_CODE_TRACKING_PRESET_SETTING_PATHS,
 	getQRCodeSettingConfigKey,
 	getQRCodeRenderSettingValue
 } from './QRCodeRenderSettings.js';
@@ -20,12 +22,33 @@ let includeQRCodeInPublishedApp = false;
 let generatedQRCodeImageDataURL = '';
 let generatedQRCodeContent = '';
 const DEFAULT_QR_CODE_IMAGE_URL = new URL( '../files/ARQRCodeExportFiles/StanStateFabLab.png', import.meta.url ).toString();
+// The text encoded in the default QR marker image above. If this image is
+// replaced, update this value to match what the new image encodes.
+const DEFAULT_QR_CODE_CONTENT = 'https://www.csustan.edu/warrior-fab-lab';
+
+// The content of the current QR code: the last successfully generated code,
+// or the default QR marker before one has been generated.
+function getCurrentQRCodeContent() {
+
+	return generatedQRCodeImageDataURL !== '' ? generatedQRCodeContent : DEFAULT_QR_CODE_CONTENT;
+
+}
+
+// True when the user has typed their own value into "Enter the QR Code Info".
+function hasQRCodeInfoOverride() {
+
+	return qrCodeInfo.trim() !== '';
+
+}
 
 // Return the value in the format expected by the publish command.
 // An empty string tells the exported app to keep its default QR behavior.
+// When "Enter the QR Code Info" is blank, the current QR code's content is used.
 function getTrackedQRCodeData() {
 
-	return trackSpecificQRCode ? qrCodeInfo : '';
+	if ( !trackSpecificQRCode ) return '';
+
+	return hasQRCodeInfoOverride() ? qrCodeInfo : getCurrentQRCodeContent();
 
 }
 
@@ -196,7 +219,7 @@ function SidebarQRCodeGenerator( editor ) {
 
 	}
 
-	function makeSettingControl( setting ) {
+	function makeSettingControl( setting, onSettingChange ) {
 
 		const value = getQRCodeRenderSettingValue( config, setting );
 		let control;
@@ -231,6 +254,7 @@ function SidebarQRCodeGenerator( editor ) {
 
 			const nextValue = setting.type === 'color' ? control.getHexValue() : control.getValue();
 			config.setKey( getQRCodeSettingConfigKey( setting ), nextValue );
+			onSettingChange?.();
 
 		} );
 
@@ -260,6 +284,91 @@ function SidebarQRCodeGenerator( editor ) {
 	publishButton.onClick( () => editor.signals.publishARQRCodeTrackerApp.dispatch() );
 	content.add( publishButton );
 
+	// Sub-tabs ---------------------------------------------------------
+	// QR Code AR App shows the current QR code and the settings used when
+	// publishing. QR Code Generator is where a new QR image is made; it becomes
+	// the current QR code only after Generate QR Code succeeds.
+	const qrTabs = new UITabbedPanel();
+	qrTabs.dom.style.minWidth = '0';
+	qrTabs.dom.style.marginBottom = '8px';
+
+	const appPanel = new UISpan();
+	appPanel.setDisplay( 'block' );
+	appPanel.dom.style.padding = '10px 0';
+
+	const generatorPanel = new UISpan();
+	generatorPanel.setDisplay( 'block' );
+	generatorPanel.dom.style.padding = '10px 0';
+
+	// addTab() selects each tab as it is registered, so explicitly return to the
+	// AR App tab after both panels have been added for the initial view.
+	qrTabs.addTab( 'qr-ar-app', 'QR Code AR App', appPanel );
+	qrTabs.addTab( 'qr-generator', 'QR Code Generator', generatorPanel );
+	qrTabs.select( 'qr-ar-app' );
+	content.add( qrTabs );
+
+	// These labels are too long to sit side by side at the default sidebar width,
+	// so give each tab half the row and let its label wrap inside the tab instead
+	// of pushing the second tab onto its own line.
+	qrTabs.tabsDiv.dom.style.display = 'flex';
+
+	for ( const tab of qrTabs.tabs ) {
+
+		tab.dom.style.flex = '1 1 0';
+		tab.dom.style.minWidth = '0';
+		tab.dom.style.textAlign = 'center';
+
+	}
+
+	// QR Code AR App tab: current QR code ----------------------------
+	// Shows the QR image and content the published app will use.
+	const currentSourceText = new UIText( 'Default QR Code' );
+	currentSourceText.setDisplay( 'block' );
+	currentSourceText.setColor( '#888' );
+	currentSourceText.setMarginBottom( '8px' );
+	currentSourceText.dom.style.overflowWrap = 'anywhere';
+	appPanel.add( currentSourceText );
+
+	const currentPreviewImg = document.createElement( 'img' );
+	currentPreviewImg.alt = 'Current QR Code';
+	currentPreviewImg.style.display = 'block';
+	currentPreviewImg.style.maxWidth = '100%';
+	currentPreviewImg.style.maxHeight = '180px';
+	currentPreviewImg.style.margin = '0 auto';
+	currentPreviewImg.style.objectFit = 'contain';
+	appPanel.dom.appendChild( currentPreviewImg );
+
+	const currentInfoLabelRow = new UIRow();
+	currentInfoLabelRow.setMarginTop( '10px' );
+	currentInfoLabelRow.setMarginBottom( '4px' );
+	currentInfoLabelRow.dom.style.display = 'grid';
+	currentInfoLabelRow.dom.style.gridTemplateColumns = 'minmax(0, 1fr) 16px';
+	currentInfoLabelRow.dom.style.gap = '6px';
+	currentInfoLabelRow.add( new UIText( 'Current QR Code Info' ) );
+	currentInfoLabelRow.dom.appendChild( makeInfoButton(
+		'The text encoded in the current QR code. It changes when a new QR code is generated on the QR Code Generator tab. Until then, the default QR code is used.'
+	) );
+	appPanel.add( currentInfoLabelRow );
+
+	const currentInfoText = new UIText( DEFAULT_QR_CODE_CONTENT );
+	currentInfoText.setDisplay( 'block' );
+	currentInfoText.setColor( '#888' );
+	currentInfoText.setMarginBottom( '8px' );
+	currentInfoText.dom.style.whiteSpace = 'normal';
+	currentInfoText.dom.style.overflowWrap = 'anywhere';
+	currentInfoText.dom.style.userSelect = 'text';
+	appPanel.add( currentInfoText );
+
+	const currentStaleText = new UIText( 'The QR Code Generator tab has changes that have not been generated yet.' );
+	currentStaleText.setDisplay( 'none' );
+	currentStaleText.setColor( '#d89b35' );
+	currentStaleText.setMarginBottom( '8px' );
+	currentStaleText.dom.style.fontSize = '11px';
+	currentStaleText.dom.style.lineHeight = '1.35';
+	currentStaleText.dom.style.whiteSpace = 'normal';
+	appPanel.add( currentStaleText );
+
+	// QR Code Generator tab --------------------------------------------
 	const generatedOutput = new UISpan();
 	generatedOutput.setDisplay( 'none' );
 	generatedOutput.setWidth( '100%' );
@@ -276,12 +385,12 @@ function SidebarQRCodeGenerator( editor ) {
 	qrCodePreview.dom.style.boxSizing = 'border-box';
 	qrCodePreview.dom.setAttribute( 'aria-label', 'Generated QR Code' );
 	generatedOutput.add( qrCodePreview );
-	content.add( generatedOutput );
+	generatorPanel.add( generatedOutput );
 
 	const generatorInputLabel = new UIText( 'QR Code Content' );
 	generatorInputLabel.setDisplay( 'block' );
 	generatorInputLabel.setMarginBottom( '6px' );
-	content.add( generatorInputLabel );
+	generatorPanel.add( generatorInputLabel );
 
 	const generatorInput = new UIInput( '' );
 	generatorInput.setWidth( '100%' );
@@ -289,9 +398,9 @@ function SidebarQRCodeGenerator( editor ) {
 	generatorInput.dom.placeholder = 'Enter text';
 	generatorInput.dom.setAttribute( 'aria-label', 'Text to encode in the QR Code' );
 	generatorInput.dom.style.boxSizing = 'border-box';
-	content.add( generatorInput );
+	generatorPanel.add( generatorInput );
 
-	function addGeneratorSettingRow( labelText, control, infoText, parent = content ) {
+	function addGeneratorSettingRow( labelText, control, infoText, parent = generatorPanel ) {
 
 		const row = new UIRow();
 		row.setMarginBottom( '6px' );
@@ -314,7 +423,7 @@ function SidebarQRCodeGenerator( editor ) {
 	generatorSettingsTitle.setDisplay( 'block' );
 	generatorSettingsTitle.setFontSize( '13px' );
 	generatorSettingsTitle.setMarginBottom( '8px' );
-	content.add( generatorSettingsTitle );
+	generatorPanel.add( generatorSettingsTitle );
 
 	const generatorSize = new UINumber( 192 );
 	generatorSize.setPrecision( 0 );
@@ -378,7 +487,7 @@ function SidebarQRCodeGenerator( editor ) {
 	logoTitle.setFontSize( '13px' );
 	logoTitle.setMarginTop( '12px' );
 	logoTitle.setMarginBottom( '8px' );
-	content.add( logoTitle );
+	generatorPanel.add( logoTitle );
 
 	const logoFileInput = document.createElement( 'input' );
 	logoFileInput.type = 'file';
@@ -394,7 +503,7 @@ function SidebarQRCodeGenerator( editor ) {
 		chooseLogoButton,
 		'Choose a local PNG, JPEG, or WebP image. Files are processed only in this browser; SVG files and remote URLs are not accepted.'
 	);
-	content.dom.appendChild( logoFileInput );
+	generatorPanel.dom.appendChild( logoFileInput );
 
 	const logoStatus = new UIText( 'No logo selected.' );
 	logoStatus.setDisplay( 'block' );
@@ -404,12 +513,12 @@ function SidebarQRCodeGenerator( editor ) {
 	logoStatus.dom.style.overflowWrap = 'anywhere';
 	logoStatus.dom.setAttribute( 'role', 'status' );
 	logoStatus.dom.setAttribute( 'aria-live', 'polite' );
-	content.add( logoStatus );
+	generatorPanel.add( logoStatus );
 
 	const logoSettings = new UISpan();
 	logoSettings.setDisplay( 'none' );
 	logoSettings.setWidth( '100%' );
-	content.add( logoSettings );
+	generatorPanel.add( logoSettings );
 
 	const generatorLogoSize = new UINumber( 15 );
 	generatorLogoSize.setPrecision( 0 );
@@ -782,6 +891,7 @@ function SidebarQRCodeGenerator( editor ) {
 		saveQRCodeButton.setDisabled( true );
 		qrCodePreview.setOpacity( '0.65' );
 		qrCodePreview.dom.setAttribute( 'aria-label', 'Generated QR Code (out of date)' );
+		currentStaleText.setDisplay( 'block' );
 
 	}
 
@@ -868,8 +978,19 @@ function SidebarQRCodeGenerator( editor ) {
 			const moduleCount = qrCode._oQRCode.getModuleCount();
 			generatedQuietZone = Math.ceil( size / moduleCount * quietZoneModules );
 			generatedBackgroundColor = backgroundColor;
+			const previousQRCodeContent = getCurrentQRCodeContent();
 			generatedQRCodeImageDataURL = createDownloadCanvas().toDataURL( 'image/png' );
 			generatedQRCodeContent = text;
+
+			// If "Enter the QR Code Info" still holds the text that was filled in from
+			// the previous QR code, keep it in step with the new one. Text the user
+			// typed themselves is left alone.
+			if ( qrCodeInfo === previousQRCodeContent ) {
+
+				qrCodeInfo = text;
+				qrCodeInfoInput.setValue( qrCodeInfo );
+
+			}
 
 			const generatedSize = size + generatedQuietZone * 2;
 			const previewQuietZone = generatedQuietZone / generatedSize * 100;
@@ -896,6 +1017,7 @@ function SidebarQRCodeGenerator( editor ) {
 			generationStatus.setValue( 'Preview matches the current content and settings.' );
 			generationStatus.setColor( '#888' );
 			generationStatus.dom.style.fontWeight = 'normal';
+			currentStaleText.setDisplay( 'none' );
 			commitQRCodeState( true );
 
 		} catch ( error ) {
@@ -939,11 +1061,12 @@ function SidebarQRCodeGenerator( editor ) {
 		}
 
 	} );
-	content.add( generateQRCodeButton );
-	content.add( generationStatus );
-	content.add( publishOptions );
+	generatorPanel.add( generateQRCodeButton );
+	generatorPanel.add( generationStatus );
 
-	content.add( new UIHorizontalRule().setMarginBottom( '12px' ) );
+	// QR Code AR App tab: publishing and tracking ------------------
+	appPanel.add( new UIHorizontalRule().setMarginBottom( '12px' ) );
+	appPanel.add( publishOptions );
 
 	// UIRow groups the label and checkbox horizontally. The fixed label width
 	// keeps this control aligned with other sidebar controls.
@@ -955,10 +1078,10 @@ function SidebarQRCodeGenerator( editor ) {
 	trackingCheckbox.dom.setAttribute( 'aria-label', 'Track specific QR Code' );
 	trackingRow.add( new UIText( 'Track specific QR Code' ) );
 	trackingRow.dom.appendChild( makeInfoButton(
-		'When enabled, the exported tracker responds only to a QR code containing the exact data entered below.'
+		'When enabled, the published app responds only to a QR code containing exactly the text entered below.'
 	) );
 	trackingRow.add( trackingCheckbox );
-	content.add( trackingRow );
+	appPanel.add( trackingRow );
 
 	// This section is only needed when the user wants to track one particular
 	// QR code. It starts hidden unless the setting is already enabled.
@@ -966,7 +1089,9 @@ function SidebarQRCodeGenerator( editor ) {
 	qrCodeInfoSection.setDisplay( trackSpecificQRCode ? 'block' : 'none' );
 	qrCodeInfoSection.setMarginTop( '8px' );
 
-	// The user enters the text/value encoded by the QR code to track.
+	// The text the published app tracks. Turning on Track specific QR Code fills
+	// an empty field with the Current QR Code Info; text the user typed is kept.
+	// Editing it never changes the QR Code Content input on the generator tab.
 	const qrCodeInfoLabelRow = new UIRow();
 	qrCodeInfoLabelRow.setMarginBottom( '6px' );
 	qrCodeInfoLabelRow.dom.style.display = 'grid';
@@ -974,7 +1099,7 @@ function SidebarQRCodeGenerator( editor ) {
 	qrCodeInfoLabelRow.dom.style.gap = '6px';
 	qrCodeInfoLabelRow.add( new UIText( 'Enter the QR Code Info' ) );
 	qrCodeInfoLabelRow.dom.appendChild( makeInfoButton(
-		'Exact text or data encoded in the QR code to track. Leave specific tracking disabled to follow the first detected QR code.'
+		'Exact text the published app tracks. It is filled in from the Current QR Code Info when Track specific QR Code is turned on. Change it to track another QR code, such as one made outside the editor. This does not change the QR Code Content on the QR Code Generator tab.'
 	) );
 	qrCodeInfoSection.add( qrCodeInfoLabelRow );
 
@@ -983,27 +1108,164 @@ function SidebarQRCodeGenerator( editor ) {
 	const qrCodeInfoInput = new UIInput( qrCodeInfo );
 	qrCodeInfoInput.setWidth( '100%' );
 	qrCodeInfoInput.dom.setAttribute( 'aria-label', 'Enter the QR Code Info' );
+	qrCodeInfoInput.dom.setAttribute( 'aria-describedby', 'qr-tracked-code-description' );
 	qrCodeInfoInput.dom.style.boxSizing = 'border-box';
 	qrCodeInfoInput.onInput( function () {
 
 		// onInput fires as the user types. Keeping this shared value updated means
 		// Publish can read the latest text even if the input has not lost focus.
 		qrCodeInfo = this.getValue();
+		updateTrackedQRCodeText();
 		commitQRCodeState();
 
 	} );
 	qrCodeInfoSection.add( qrCodeInfoInput );
-	content.add( qrCodeInfoSection );
 
-	content.add( new UIHorizontalRule().setMarginTop( '12px' ) );
+	// Tells the user exactly which value the published app will track.
+	const trackedQRCodeText = new UIText( '' );
+	trackedQRCodeText.setDisplay( 'block' );
+	trackedQRCodeText.setColor( '#888' );
+	trackedQRCodeText.setMarginTop( '6px' );
+	trackedQRCodeText.dom.id = 'qr-tracked-code-description';
+	trackedQRCodeText.dom.style.fontSize = '11px';
+	trackedQRCodeText.dom.style.lineHeight = '1.35';
+	trackedQRCodeText.dom.style.whiteSpace = 'normal';
+	trackedQRCodeText.dom.style.overflowWrap = 'anywhere';
+	trackedQRCodeText.dom.style.userSelect = 'text';
+	qrCodeInfoSection.add( trackedQRCodeText );
+	appPanel.add( qrCodeInfoSection );
+
+	function updateTrackedQRCodeText() {
+
+		const currentContent = getCurrentQRCodeContent();
+		let message;
+
+		if ( !hasQRCodeInfoOverride() ) {
+
+			message = `The field is empty, so the Current QR Code Info will be tracked: ${currentContent}`;
+
+		} else if ( qrCodeInfo === currentContent ) {
+
+			message = 'Matches the Current QR Code Info.';
+
+		} else {
+
+			message = 'Differs from the Current QR Code Info. The published app will track the text above.';
+
+		}
+
+		trackedQRCodeText.setValue( message );
+
+	}
+
+	// Refresh the AR App tab's preview and text from the current QR code.
+	function updateCurrentQRCodeDisplay() {
+
+		const hasGeneratedQRCode = generatedQRCodeImageDataURL !== '';
+		currentPreviewImg.src = hasGeneratedQRCode ? generatedQRCodeImageDataURL : DEFAULT_QR_CODE_IMAGE_URL;
+		currentSourceText.setValue( hasGeneratedQRCode ? 'Generated QR Code' : 'Default QR Code' );
+		currentInfoText.setValue( getCurrentQRCodeContent() );
+		updateTrackedQRCodeText();
+
+	}
+
+	appPanel.add( new UIHorizontalRule().setMarginTop( '12px' ) );
 
 	const settingsTitle = new UIText( 'QR Tracker Settings' );
 	settingsTitle.setDisplay( 'block' );
 	settingsTitle.setFontSize( '13px' );
 	settingsTitle.setMarginBottom( '8px' );
-	content.add( settingsTitle );
+	appPanel.add( settingsTitle );
 
 	const settingControls = [];
+	const trackingPresetOptions = Object.fromEntries( QR_CODE_TRACKING_PRESETS.map( ( preset ) => [ preset.id, preset.label ] ) );
+	trackingPresetOptions.custom = 'Custom';
+
+	const trackingPresetSelect = new UISelect().setWidth( '150px' );
+	trackingPresetSelect.setOptions( trackingPresetOptions );
+	trackingPresetSelect.dom.setAttribute( 'aria-label', 'QR tracking preset' );
+	const customPresetOption = trackingPresetSelect.dom.querySelector( 'option[value="custom"]' );
+	if ( customPresetOption !== null ) customPresetOption.disabled = true;
+
+	const trackingPresetRow = new UIRow();
+	trackingPresetRow.setMarginBottom( '6px' );
+	trackingPresetRow.dom.style.display = 'grid';
+	trackingPresetRow.dom.style.gridTemplateColumns = 'minmax(0, 1fr) 16px 150px';
+	trackingPresetRow.dom.style.gap = '6px';
+	trackingPresetRow.dom.style.alignItems = 'center';
+	trackingPresetRow.add( new UIText( 'Tracking Preset' ) );
+	trackingPresetRow.dom.appendChild( makeInfoButton(
+		'Loads a complete tracking-behavior profile without changing the measured QR Size or model appearance. Editing a setting managed by the profile changes this selection to Custom.'
+	) );
+	trackingPresetRow.add( trackingPresetSelect );
+	appPanel.add( trackingPresetRow );
+
+	const trackingPresetDescription = new UIText( '' );
+	trackingPresetDescription.setDisplay( 'block' );
+	trackingPresetDescription.setColor( '#888' );
+	trackingPresetDescription.setMarginBottom( '10px' );
+	trackingPresetDescription.dom.style.fontSize = '11px';
+	trackingPresetDescription.dom.style.lineHeight = '1.35';
+	trackingPresetDescription.dom.style.whiteSpace = 'normal';
+	trackingPresetDescription.dom.setAttribute( 'role', 'status' );
+	trackingPresetDescription.dom.setAttribute( 'aria-live', 'polite' );
+	appPanel.add( trackingPresetDescription );
+
+	function getSettingControlByPath( path ) {
+
+		return settingControls.find( ( entry ) => entry.setting.path.join( '/' ) === path );
+
+	}
+
+	function updateTrackingPresetSelection() {
+
+		const matchingPreset = QR_CODE_TRACKING_PRESETS.find( ( preset ) =>
+			QR_CODE_TRACKING_PRESET_SETTING_PATHS.every( ( path ) => {
+
+				const entry = getSettingControlByPath( path );
+				return entry !== undefined && entry.control.getValue() === preset.values[ path ];
+
+			} )
+		);
+
+		trackingPresetSelect.setValue( matchingPreset?.id ?? 'custom' );
+		trackingPresetDescription.setValue(
+			matchingPreset?.description ?? 'These tracking controls no longer match a preset.'
+		);
+
+	}
+
+	function applyTrackingPreset( preset ) {
+
+		const configValues = [];
+
+		for ( const path of QR_CODE_TRACKING_PRESET_SETTING_PATHS ) {
+
+			const entry = getSettingControlByPath( path );
+
+			if ( entry === undefined ) {
+
+				throw new Error( `Unable to apply QR tracking preset setting: ${path}` );
+
+			}
+
+			const value = preset.values[ path ];
+			setControlValue( entry.control, entry.setting, value );
+			configValues.push( getQRCodeSettingConfigKey( entry.setting ), value );
+
+		}
+
+		config.setKey( ...configValues );
+		updateTrackingPresetSelection();
+
+	}
+
+	trackingPresetSelect.onChange( function () {
+
+		const preset = QR_CODE_TRACKING_PRESETS.find( ( entry ) => entry.id === this.getValue() );
+		if ( preset !== undefined ) applyTrackingPreset( preset );
+
+	} );
 
 	for ( const group of QR_CODE_RENDER_SETTING_GROUPS ) {
 
@@ -1045,16 +1307,18 @@ function SidebarQRCodeGenerator( editor ) {
 			row.add( label );
 			row.dom.appendChild( makeInfoButton( setting.info ) );
 
-			const control = makeSettingControl( setting );
+			const control = makeSettingControl( setting, updateTrackingPresetSelection );
 			row.add( control );
 			groupElement.appendChild( row.dom );
 			settingControls.push( { setting, control } );
 
 		}
 
-		content.dom.appendChild( groupElement );
+		appPanel.dom.appendChild( groupElement );
 
 	}
+
+	updateTrackingPresetSelection();
 
 	const resetSettingsButton = new UIButton( 'Reset QR Settings' );
 	resetSettingsButton.setMarginBottom( '10px' );
@@ -1070,24 +1334,28 @@ function SidebarQRCodeGenerator( editor ) {
 		}
 
 		config.setKey( ...configValues );
+		updateTrackingPresetSelection();
 
 	} );
-	content.add( resetSettingsButton );
+	appPanel.add( resetSettingsButton );
 
 	// Show or hide the text field when the checkbox changes, and keep the
-	// shared setting synchronized with the checkbox's boolean value.
+	// shared setting synchronized with the checkbox's boolean value. Turning it on
+	// fills an empty field with the Current QR Code Info; text the user typed is
+	// kept, so turning it off and on again does not overwrite it.
 	trackingCheckbox.onChange( function () {
 
 		trackSpecificQRCode = this.getValue();
 
-		if ( trackSpecificQRCode && generatedCanvas !== undefined ) {
+		if ( trackSpecificQRCode && !hasQRCodeInfoOverride() ) {
 
-			qrCodeInfo = generatorInput.getValue();
+			qrCodeInfo = getCurrentQRCodeContent();
 			qrCodeInfoInput.setValue( qrCodeInfo );
 
 		}
 
 		qrCodeInfoSection.setDisplay( trackSpecificQRCode ? 'block' : 'none' );
+		updateTrackedQRCodeText();
 		commitQRCodeState();
 
 	} );
@@ -1119,15 +1387,32 @@ function SidebarQRCodeGenerator( editor ) {
 			logoFileName = '';
 			logoSettings.setDisplay( 'none' );
 			setLogoStatus( 'No logo selected.' );
+			currentStaleText.setDisplay( 'none' );
+			updateCurrentQRCodeDisplay();
 			return;
 
 		}
+
+		// Saving a publish option on the AR App tab also dispatches
+		// markerStateChanged. Only reload the generator controls when a different
+		// QR image has become current (a project load or a new generation), so
+		// edits on the generator tab that have not been generated yet are kept.
+		const generatedImageChanged = state.imageDataURL !== generatedQRCodeImageDataURL;
 
 		generatedQRCodeImageDataURL = state.imageDataURL;
 		generatedQRCodeContent = state.content || '';
 		includeQRCodeInPublishedApp = state.includeInPublishedApp === true;
 		trackSpecificQRCode = state.trackSpecificQRCode === true;
 		qrCodeInfo = state.qrCodeInfo || '';
+		includePublishedQRCodeCheckbox.setValue( includeQRCodeInPublishedApp );
+		trackingCheckbox.setValue( trackSpecificQRCode );
+		if ( qrCodeInfoInput.getValue() !== qrCodeInfo ) qrCodeInfoInput.setValue( qrCodeInfo );
+		qrCodeInfoSection.setDisplay( trackSpecificQRCode ? 'block' : 'none' );
+		updateCurrentQRCodeDisplay();
+
+		if ( !generatedImageChanged ) return;
+
+		currentStaleText.setDisplay( 'none' );
 		generatorInput.setValue( state.content || '' );
 		generatorSize.setValue( state.size ?? 192 );
 		generatorForegroundColor.setValue( state.foregroundColor || '#000000' );
@@ -1152,12 +1437,10 @@ function SidebarQRCodeGenerator( editor ) {
 		generatedOutput.setDisplay( 'block' );
 		saveQRCodeButton.setDisplay( '' );
 		saveQRCodeButton.setDisabled( false );
-		includePublishedQRCodeCheckbox.setValue( includeQRCodeInPublishedApp );
-		trackingCheckbox.setValue( trackSpecificQRCode );
-		qrCodeInfoInput.setValue( qrCodeInfo );
-		qrCodeInfoSection.setDisplay( trackSpecificQRCode ? 'block' : 'none' );
+		qrCodePreview.setOpacity( '1' );
 		generationStatus.setValue( 'Restored the last successfully generated QR Code.' );
 		generationStatus.setColor( '#888' );
+		generationStatus.dom.style.fontWeight = 'normal';
 
 		if ( state.logoBlob instanceof Blob && state.logoBlob !== logoBlob && typeof createImageBitmap === 'function' ) {
 

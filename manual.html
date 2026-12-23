@@ -155,27 +155,35 @@
 
 			<section id="qr-code" class="manual-section" aria-labelledby="qr-code-title">
 				<h2 id="qr-code-title">Generate and publish a QR Code app</h2>
-				<p>The QR Code Generator creates a QR image and configures the tracker that detects it. The generated code's content and printed image must match what the published app expects.</p>
+				<p>The QR Code Generator panel has two sub-tabs. <b>QR Code AR App</b> shows the current QR code and configures the published app that tracks it. <b>QR Code Generator</b> is where you make a new QR image. The published app uses the default QR code until you generate your own, and the printed code's content must match what the published app expects.</p>
 				<figure class="screenshot">
-					<img src="img/qr-code-generator.png" alt="QR Code Generator panel showing QR image options, generation controls, and expandable tracker settings." width="1280" height="900" loading="lazy" decoding="async">
-					<figcaption><span class="figure-label">QR Code Generator</span> Configure the code, generate the image, and expand tracker settings only when you need them.</figcaption>
+					<img src="img/qr-code-generator.png" alt="QR Code Generator sidebar with the QR Code AR App tab showing the current QR code, publish options, tracking preset menu, and expandable tracker settings." width="1280" height="1227" loading="lazy" decoding="async">
+					<figcaption><span class="figure-label">QR Code AR App</span> Review the current code, choose a tracking preset, and adjust tracker settings here; use the QR Code Generator sub-tab to create a QR image.</figcaption>
 				</figure>
+				<h3>Publish the app</h3>
 				<ol class="steps">
-					<li>Enter the text or URL to encode in <b>QR Code Content</b>.</li>
+					<li>Open the <b>QR Code AR App</b> sub-tab. It shows a preview of the current QR code and its <b>Current QR Code Info</b>, the text the code encodes. Until you generate your own code, this is the default QR code.</li>
+					<li>Enable <b>Include marker in Published QR App</b> to add the current QR image to the published ZIP.</li>
+					<li>Enable <b>Track specific QR Code</b> if the app should respond only to one QR code. Turning it on fills <b>Enter the QR Code Info</b> with the Current QR Code Info, and the field follows any new code you generate. To track a different code, such as one made outside the editor, replace that text with the code's exact content. Your text is kept if you turn the option off and on again, and it does not change the QR Code Content on the generator sub-tab.</li>
+					<li>Choose <b>Publish QR Code Tracker App</b> above the sub-tabs.</li>
+				</ol>
+				<h3>Make your own QR code</h3>
+				<ol class="steps">
+					<li>Open the <b>QR Code Generator</b> sub-tab and enter the text or URL to encode in <b>QR Code Content</b>.</li>
 					<li>Set the image size, foreground and background colors, error-correction level, and quiet zone. A quiet zone of four modules and strong contrast are good starting points.</li>
 					<li>Optionally choose a local PNG, JPEG, or WebP logo. A logo covers part of the code, so use a modest size and consider a higher error-correction level.</li>
-					<li>Choose <b>Generate QR Code</b>. Changes to the content and image settings are not applied until you generate again. Download the resulting QR image and print it clearly.</li>
-					<li>Enable <b>Include marker in Published QR App</b> to add a marker image to the published ZIP. If you have not generated one, the default QR marker is included; otherwise, the last generated image is used. Regenerate after changing the code so the bundled image is current.</li>
-					<li>Enable <b>Track specific QR Code</b> if the app should respond only to the exact content entered, then choose <b>Publish QR Code Tracker App</b>.</li>
+					<li>Choose <b>Generate QR Code</b>. The new code becomes the current QR code only after it generates successfully. Changes to the content and image settings are not applied until you generate again; the QR Code AR App sub-tab shows a note while there are changes that have not been generated. Download the resulting QR image and print it clearly.</li>
+					<li>Return to <b>QR Code AR App</b>, confirm the preview and Current QR Code Info, then publish.</li>
 				</ol>
 				<h3>QR tracker settings</h3>
-				<p>The expandable groups let you tune the tracker and the model it displays. Defaults are suitable for many projects; change a value when you have a specific reason and test the published result. Legacy default Model Scale, QR Size, Max Camera Size, and Far Plane values are migrated when QR settings are loaded or published; legacy Size-Based Scaling is turned off.</p>
+				<p>Use <b>Tracking Preset</b> to load a starting profile: <b>Default</b>, <b>Smooth / Stable</b>, <b>Long Distance</b>, <b>Bad Lighting</b>, <b>Small QR Codes</b>, <b>Large QR Codes</b>, <b>Persistent Visibility</b>, <b>Fast Response</b>, or <b>Low-Power Device</b>. You can adjust the loaded values; changing a setting managed by the preset changes the menu to <b>Custom</b>. Presets do not change the measured <b>QR Size</b> or model appearance settings.</p>
+				<p>The expandable groups let you tune the tracker and the model it displays. Defaults are suitable for many projects; change a value when you have a specific reason and test the published result. Higher-detail presets can require more processing, and smoothing trades response speed for stability. When older QR settings are loaded or published, recognized legacy defaults are migrated to current values.</p>
 				<ul class="feature-list">
 					<li><b>Tracking</b> — printed QR symbol width in millimeters, lost grace period, scan and pose intervals, detection hold, and maximum camera size. Set QR size to the measured printed symbol width so pose estimation and model scale agree.</li>
 					<li><b>Camera</b> — camera and projection properties, including near and far clipping planes. The default far plane is 100,000 tracking units of camera-space depth; it clips distance, not model width.</li>
 					<li><b>Model</b> and <b>Visibility and Scale</b> — how the model is selected, positioned, shown, and unit-converted/scaled. Editor App JSON preserves its scale relative to the one-unit QR preview.</li>
 					<li><b>Material and Cube</b>, <b>Lighting and Text</b>, and <b>Pose</b> — options for the rendered model and its tracked pose.</li>
-					<li><b>Size-Based Scaling</b>, <b>Pose Smoothing</b>, and <b>Performance Fallback</b> — optional behavior for adapting scale, reducing jitter, or handling slower devices. Size-Based Scaling is off by default so camera perspective keeps the model-to-QR ratio consistent.</li>
+					<li><b>Marker-Relative Scaling</b>, <b>Pose Smoothing</b>, and <b>Performance Fallback</b> — optional behavior for adapting scale, reducing jitter, or handling slower devices. Marker-Relative Scaling is enabled by default to preserve the model-to-QR ratio as the camera distance changes.</li>
 				</ul>
 			</section>
 

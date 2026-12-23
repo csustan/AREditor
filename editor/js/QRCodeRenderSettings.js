@@ -854,6 +854,242 @@ const QR_CODE_RENDER_SETTING_GROUPS = [
 	}
 ];
 
+const QR_CODE_TRACKING_PRESET_SETTING_PATHS = Object.freeze( [
+	'tracking/qrLostGraceMs',
+	'tracking/scanIntervalMs',
+	'tracking/poseUpdateIntervalMs',
+	'tracking/detectionConfidenceHoldMs',
+	'tracking/maxCameraSize',
+	'render/model/fadeEnabled',
+	'render/model/fadeDelayMs',
+	'render/model/fadeDurationMs',
+	'render/model/visibilityLerp/factor',
+	'render/model/scaleSmoothing/enabled',
+	'render/model/scaleSmoothing/factor',
+	'pose/translationDeadzone',
+	'pose/rotationPrecision',
+	'pose/rotationDeadzone',
+	'pose/sizeBasedScaling/smoothingFactor',
+	'pose/smoothing/enabled',
+	'pose/smoothing/factor',
+	'pose/axisSmoothing/enabled',
+	'pose/rotationSmoothing/enabled',
+	'pose/rotationSmoothing/factor',
+	'pose/rotationAxisSmoothing/enabled'
+] );
+
+function getQRCodeRenderSettingByPath( path ) {
+
+	return QR_CODE_RENDER_SETTING_GROUPS
+		.flatMap( ( group ) => group.settings )
+		.find( ( setting ) => setting.path.join( '/' ) === path );
+
+}
+
+function createQRCodeTrackingPreset( id, label, description, overrides = {} ) {
+
+	const values = {};
+
+	for ( const path of Object.keys( overrides ) ) {
+
+		if ( ! QR_CODE_TRACKING_PRESET_SETTING_PATHS.includes( path ) ) {
+
+			throw new Error( `QR Code tracking preset overrides an unmanaged setting: ${path}` );
+
+		}
+
+	}
+
+	for ( const path of QR_CODE_TRACKING_PRESET_SETTING_PATHS ) {
+
+		const setting = getQRCodeRenderSettingByPath( path );
+
+		if ( setting === undefined ) {
+
+			throw new Error( `Unknown QR Code tracking preset setting: ${path}` );
+
+		}
+
+		const value = Object.prototype.hasOwnProperty.call( overrides, path ) ? overrides[ path ] : setting.defaultValue;
+
+		if ( setting.type === 'boolean' && typeof value !== 'boolean' ) {
+
+			throw new Error( `QR Code tracking preset setting must be boolean: ${path}` );
+
+		}
+
+		if ( setting.type === 'number' &&
+			( ! Number.isFinite( value ) || value < ( setting.min ?? - Infinity ) || value > ( setting.max ?? Infinity ) ) ) {
+
+			throw new Error( `QR Code tracking preset setting is outside its allowed range: ${path}` );
+
+		}
+
+		values[ path ] = value;
+
+	}
+
+	return Object.freeze( {
+		id,
+		label,
+		description,
+		values: Object.freeze( values )
+	} );
+
+}
+
+const QR_CODE_TRACKING_PRESETS = Object.freeze( [
+	createQRCodeTrackingPreset(
+		'default',
+		'Default',
+		'Balanced tracking for typical indoor use.'
+	),
+	createQRCodeTrackingPreset(
+		'smooth',
+		'Smooth / Stable',
+		'Strong position, rotation, and scale smoothing minimizes visible jitter but adds some motion lag.',
+		{
+			'tracking/qrLostGraceMs': 1800,
+			'tracking/detectionConfidenceHoldMs': 1800,
+			'render/model/fadeEnabled': true,
+			'render/model/fadeDelayMs': 1400,
+			'render/model/fadeDurationMs': 500,
+			'render/model/scaleSmoothing/enabled': true,
+			'render/model/scaleSmoothing/factor': 0.12,
+			'pose/translationDeadzone': 0.5,
+			'pose/rotationPrecision': 50,
+			'pose/rotationDeadzone': 0.4,
+			'pose/sizeBasedScaling/smoothingFactor': 0.15,
+			'pose/smoothing/factor': 0.12,
+			'pose/rotationSmoothing/factor': 0.05
+		}
+	),
+	createQRCodeTrackingPreset(
+		'distance',
+		'Long Distance',
+		'Keeps more camera detail and tolerates intermittent detection when the QR code appears small in frame.',
+		{
+			'tracking/qrLostGraceMs': 2200,
+			'tracking/detectionConfidenceHoldMs': 2200,
+			'tracking/maxCameraSize': 2048,
+			'render/model/fadeEnabled': true,
+			'render/model/fadeDelayMs': 1700,
+			'render/model/fadeDurationMs': 600,
+			'render/model/scaleSmoothing/enabled': true,
+			'render/model/scaleSmoothing/factor': 0.18,
+			'pose/rotationDeadzone': 0.25,
+			'pose/sizeBasedScaling/smoothingFactor': 0.2,
+			'pose/smoothing/factor': 0.18,
+			'pose/rotationSmoothing/factor': 0.08
+		}
+	),
+	createQRCodeTrackingPreset(
+		'bad-lighting',
+		'Bad Lighting',
+		'Uses more camera detail and holds the last good pose through decode misses caused by difficult lighting.',
+		{
+			'tracking/qrLostGraceMs': 2500,
+			'tracking/detectionConfidenceHoldMs': 2500,
+			'tracking/maxCameraSize': 1920,
+			'render/model/fadeEnabled': true,
+			'render/model/fadeDelayMs': 1900,
+			'render/model/fadeDurationMs': 700,
+			'render/model/scaleSmoothing/enabled': true,
+			'render/model/scaleSmoothing/factor': 0.2,
+			'pose/sizeBasedScaling/smoothingFactor': 0.25,
+			'pose/smoothing/factor': 0.2,
+			'pose/rotationSmoothing/factor': 0.08
+		}
+	),
+	createQRCodeTrackingPreset(
+		'small-code',
+		'Small QR Codes',
+		'Preserves camera resolution for physically small codes and smooths noisier corner estimates.',
+		{
+			'tracking/qrLostGraceMs': 1800,
+			'tracking/detectionConfidenceHoldMs': 1800,
+			'tracking/maxCameraSize': 2048,
+			'render/model/fadeEnabled': true,
+			'render/model/fadeDelayMs': 1400,
+			'render/model/fadeDurationMs': 500,
+			'render/model/scaleSmoothing/enabled': true,
+			'render/model/scaleSmoothing/factor': 0.16,
+			'pose/rotationDeadzone': 0.3,
+			'pose/sizeBasedScaling/smoothingFactor': 0.18,
+			'pose/smoothing/factor': 0.18,
+			'pose/rotationSmoothing/factor': 0.07
+		}
+	),
+	createQRCodeTrackingPreset(
+		'large-code',
+		'Large QR Codes',
+		'Reduces decode cost for codes that already occupy plenty of the camera frame.',
+		{
+			'tracking/qrLostGraceMs': 1000,
+			'tracking/scanIntervalMs': 33,
+			'tracking/poseUpdateIntervalMs': 16,
+			'tracking/detectionConfidenceHoldMs': 1000,
+			'tracking/maxCameraSize': 960,
+			'pose/sizeBasedScaling/smoothingFactor': 0.6,
+			'pose/smoothing/factor': 0.35,
+			'pose/rotationSmoothing/factor': 0.15
+		}
+	),
+	createQRCodeTrackingPreset(
+		'persistent',
+		'Persistent Visibility',
+		'Keeps the model on screen through several seconds of brief obstruction or missed detection.',
+		{
+			'tracking/qrLostGraceMs': 5000,
+			'tracking/detectionConfidenceHoldMs': 5000,
+			'render/model/fadeEnabled': true,
+			'render/model/fadeDelayMs': 4000,
+			'render/model/fadeDurationMs': 1200,
+			'render/model/scaleSmoothing/enabled': true,
+			'render/model/scaleSmoothing/factor': 0.2,
+			'pose/sizeBasedScaling/smoothingFactor': 0.3,
+			'pose/smoothing/factor': 0.2,
+			'pose/rotationSmoothing/factor': 0.08
+		}
+	),
+	createQRCodeTrackingPreset(
+		'fast-response',
+		'Fast Response',
+		'Follows deliberate camera and QR movement quickly with less filtering and a short visibility hold.',
+		{
+			'tracking/qrLostGraceMs': 350,
+			'tracking/detectionConfidenceHoldMs': 350,
+			'render/model/fadeDelayMs': 250,
+			'render/model/visibilityLerp/factor': 0.5,
+			'pose/rotationPrecision': 200,
+			'pose/rotationDeadzone': 0.08,
+			'pose/sizeBasedScaling/smoothingFactor': 0.65,
+			'pose/smoothing/factor': 0.6,
+			'pose/rotationSmoothing/factor': 0.45
+		}
+	),
+	createQRCodeTrackingPreset(
+		'low-power',
+		'Low-Power Device',
+		'Reduces camera resolution and limits scan and pose update frequency to lower processing demand.',
+		{
+			'tracking/qrLostGraceMs': 1500,
+			'tracking/scanIntervalMs': 100,
+			'tracking/poseUpdateIntervalMs': 50,
+			'tracking/detectionConfidenceHoldMs': 1500,
+			'tracking/maxCameraSize': 720,
+			'render/model/fadeEnabled': true,
+			'render/model/fadeDelayMs': 1100,
+			'render/model/fadeDurationMs': 500,
+			'render/model/scaleSmoothing/enabled': true,
+			'render/model/scaleSmoothing/factor': 0.3,
+			'pose/sizeBasedScaling/smoothingFactor': 0.4,
+			'pose/smoothing/factor': 0.3,
+			'pose/rotationSmoothing/factor': 0.15
+		}
+	)
+] );
+
 function getQRCodeSettingConfigKey( setting ) {
 
 	return QR_CODE_CONFIG_KEY_PREFIX + setting.path.join( '/' );
@@ -1103,6 +1339,8 @@ function createQRCodeRenderConfig( templateContent, settingValues, generatedValu
 
 export {
 	QR_CODE_RENDER_SETTING_GROUPS,
+	QR_CODE_TRACKING_PRESETS,
+	QR_CODE_TRACKING_PRESET_SETTING_PATHS,
 	getQRCodeSettingConfigKey,
 	getQRCodeRenderSettingValue,
 	getQRCodeRenderSettingValues,

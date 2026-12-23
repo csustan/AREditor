@@ -14,6 +14,25 @@ function SidebarSettingsShortcuts( editor ) {
 
 	}
 
+	function isInteractiveShortcutTarget( target ) {
+
+		if ( !( target instanceof Element ) ) return false;
+
+		return target.closest( 'input, textarea, select, button, a[href], summary, [role="button"], [role="tab"]' ) !== null ||
+			( target instanceof HTMLElement && target.isContentEditable );
+
+	}
+
+	function isTextEntryTarget( target ) {
+
+		if ( !( target instanceof HTMLElement ) ) return false;
+		if ( target instanceof HTMLTextAreaElement || target.isContentEditable ) return true;
+		if ( !( target instanceof HTMLInputElement ) ) return false;
+
+		return ! [ 'button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit' ].includes( target.type );
+
+	}
+
 	const config = editor.config;
 	const signals = editor.signals;
 
@@ -97,7 +116,16 @@ function SidebarSettingsShortcuts( editor ) {
 
 	document.addEventListener( 'keydown', function ( event ) {
 
-		switch ( event.key.toLowerCase() ) {
+		const key = event.key.toLowerCase();
+
+		if ( ( key === 'backspace' || key === 'delete' ) && isInteractiveShortcutTarget( event.target ) ) {
+
+			if ( key === 'backspace' && ! isTextEntryTarget( event.target ) ) event.preventDefault();
+			return;
+
+		}
+
+		switch ( key ) {
 
 			case 'backspace':
 

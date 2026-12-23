@@ -7,6 +7,8 @@ var APP = {
 
 		var loader = new THREE.ObjectLoader();
 		var camera, scene;
+		var animationMixers = [];
+		var animationClock = new THREE.Clock();
 
 		var vrButton = VRButton.createButton( renderer ); // eslint-disable-line no-undef
 
@@ -32,6 +34,25 @@ var APP = {
 
 			this.setScene( loader.parse( json.scene ) );
 			this.setCamera( loader.parse( json.camera ) );
+
+			animationMixers = [];
+			scene.traverse( function ( object ) {
+
+				if ( object.animations.length > 0 ) {
+
+					var mixer = new THREE.AnimationMixer( object );
+
+					for ( var i = 0; i < object.animations.length; i ++ ) {
+
+						mixer.clipAction( object.animations[ i ], object ).play();
+
+					}
+
+					animationMixers.push( mixer );
+
+				}
+
+			} );
 
 			events = {
 				init: [],
@@ -151,6 +172,14 @@ var APP = {
 
 			time = performance.now();
 
+			var deltaSeconds = animationClock.getDelta();
+
+			for ( var i = 0; i < animationMixers.length; i ++ ) {
+
+				animationMixers[ i ].update( deltaSeconds );
+
+			}
+
 			try {
 
 				dispatch( events.update, { time: time - startTime, delta: time - prevTime } );
@@ -172,6 +201,7 @@ var APP = {
 			if ( renderer.xr.enabled ) dom.append( vrButton );
 
 			startTime = prevTime = performance.now();
+			animationClock.start();
 
 			document.addEventListener( 'keydown', onKeyDown );
 			document.addEventListener( 'keyup', onKeyUp );
@@ -198,6 +228,7 @@ var APP = {
 			dispatch( events.stop, arguments );
 
 			renderer.setAnimationLoop( null );
+			animationClock.stop();
 
 		};
 
@@ -215,6 +246,7 @@ var APP = {
 
 			camera = undefined;
 			scene = undefined;
+			animationMixers = [];
 
 		};
 
